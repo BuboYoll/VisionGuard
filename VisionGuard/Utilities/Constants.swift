@@ -36,11 +36,18 @@ enum Constants {
     static let minWorkInterval: Int = 10
     static let maxWorkInterval: Int = 60
 
-    static let defaultBreakDuration: Int = 20 // seconds
-    static let minBreakDuration: Int = 10
-    static let maxBreakDuration: Int = 60
+    static let defaultBreakDuration: Int = 30 // seconds
+    static let minBreakDuration: Int = 30
+    static let maxBreakDuration: Int = 120 // 2分钟
 
     static let defaultSnoozeDuration: Int = 5 // minutes
+
+    // 自定义休息提醒内容
+    static let defaultBreakReminderTitle: String = "休息一下"
+    static let defaultBreakReminderSubtitle: String = "请看向远处，让眼睛放松"
+
+    // 计时器样式
+    static let defaultTimerStyle: String = "circle" // circle, flipClock
 
     // MARK: - Color Temperature (色温调节)
     static let defaultColorTempEnabled: Bool = false
@@ -80,6 +87,10 @@ enum Constants {
         static let breakReminderEnabled = "breakReminderEnabled"
         static let workInterval = "workInterval"
         static let breakDuration = "breakDuration"
+        static let breakReminderTitle = "breakReminderTitle"
+        static let breakReminderSubtitle = "breakReminderSubtitle"
+        static let breakReminderImagePath = "breakReminderImagePath"
+        static let timerStyle = "timerStyle"
 
         // Color Temperature
         static let colorTempEnabled = "colorTempEnabled"

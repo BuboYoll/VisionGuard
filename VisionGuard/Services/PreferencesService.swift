@@ -90,6 +90,11 @@ class PreferencesService: ObservableObject {
             }
         }
     }
+    // 自定义休息提醒内容
+    @Published var breakReminderTitle: String = Constants.defaultBreakReminderTitle
+    @Published var breakReminderSubtitle: String = Constants.defaultBreakReminderSubtitle
+    @Published var breakReminderImagePath: String? = nil  // nil 表示使用默认图标
+    @Published var timerStyle: String = Constants.defaultTimerStyle  // circle, flipClock
 
     // MARK: - Color Temperature Settings (色温调节)
     @Published var colorTempEnabled: Bool = Constants.defaultColorTempEnabled
@@ -176,6 +181,18 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.breakDuration) as? Int {
             breakDuration = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.breakReminderTitle) {
+            breakReminderTitle = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.breakReminderSubtitle) {
+            breakReminderSubtitle = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.breakReminderImagePath) {
+            breakReminderImagePath = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.timerStyle) {
+            timerStyle = stored
         }
 
         // Color Temperature
@@ -296,6 +313,34 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.breakDuration)
+            }
+            .store(in: &cancellables)
+
+        $breakReminderTitle
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.breakReminderTitle)
+            }
+            .store(in: &cancellables)
+
+        $breakReminderSubtitle
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.breakReminderSubtitle)
+            }
+            .store(in: &cancellables)
+
+        $breakReminderImagePath
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.breakReminderImagePath)
+            }
+            .store(in: &cancellables)
+
+        $timerStyle
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.timerStyle)
             }
             .store(in: &cancellables)
 

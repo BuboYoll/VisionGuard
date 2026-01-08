@@ -75,28 +75,31 @@ struct GammaProfile: Codable, Identifiable, Equatable {
     /// 预设配置：正常（无调整）
     static let normal = GammaProfile(name: "正常")
 
-    /// 预设配置：护眼模式（轻度暖色）
+    /// 预设配置：护眼模式（对应4500K色温）
+    /// 通过 kelvinToRGB(4500) 计算得到
     static let eyeCare = GammaProfile(
         name: "护眼模式",
         redMax: 1.0, redGamma: 1.0,
-        greenMax: 0.9, greenGamma: 1.0,
-        blueMax: 0.75, blueGamma: 1.0
+        greenMax: 0.855, greenGamma: 1.0,
+        blueMax: 0.74, blueGamma: 1.0
     )
 
-    /// 预设配置：夜间模式（中度暖色）
+    /// 预设配置：夜间模式（对应3200K色温）
+    /// 通过 kelvinToRGB(3200) 计算得到，与 ColorTemperaturePreset.night 一致
     static let night = GammaProfile(
         name: "夜间模式",
         redMax: 1.0, redGamma: 1.0,
-        greenMax: 0.8, greenGamma: 1.0,
-        blueMax: 0.6, blueGamma: 1.0
+        greenMax: 0.72, greenGamma: 1.0,
+        blueMax: 0.48, blueGamma: 1.0
     )
 
-    /// 预设配置：深夜模式（强暖色）
+    /// 预设配置：深夜模式（对应2700K色温）
+    /// 通过 kelvinToRGB(2700) 计算得到，与 ColorTemperaturePreset.lateNight 一致
     static let lateNight = GammaProfile(
         name: "深夜模式",
         redMax: 1.0, redGamma: 1.0,
-        greenMax: 0.7, greenGamma: 1.0,
-        blueMax: 0.45, blueGamma: 1.0
+        greenMax: 0.655, greenGamma: 1.0,
+        blueMax: 0.34, blueGamma: 1.0
     )
 }
 
@@ -344,7 +347,7 @@ class ColorTemperatureService: NSObject, ObservableObject {
         activeProfile = profile
 
         for display in getActiveDisplays() {
-            CGDisplaySetTransferByFormula(
+            CGSetDisplayTransferByFormula(
                 display,
                 CGGammaValue(profile.redMin), CGGammaValue(profile.redMax), CGGammaValue(profile.redGamma),
                 CGGammaValue(profile.greenMin), CGGammaValue(profile.greenMax), CGGammaValue(profile.greenGamma),
@@ -510,7 +513,7 @@ class ColorTemperatureService: NSObject, ObservableObject {
         let rgb = kelvinToRGB(kelvin)
 
         for display in getActiveDisplays() {
-            CGDisplaySetTransferByFormula(
+            CGSetDisplayTransferByFormula(
                 display,
                 0, CGGammaValue(rgb.red), 1.0,    // Red: min, max, gamma
                 0, CGGammaValue(rgb.green), 1.0,  // Green: min, max, gamma

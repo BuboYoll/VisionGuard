@@ -16,10 +16,16 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     @Published var isEyeOpen: Bool = false
     @Published var isActive: Bool = false
     @Published var availableCameras: [(id: String, name: String)] = []
+    @Published var eyesNotDetected: Bool = false  // 是否持续无法检测到眼睛
+    @Published var lastDetectionFailureReason: String = ""  // 最后一次检测失败的原因
 
     // Cached preference values
     private var cachedEARSensitivity: Double = Constants.defaultEARSensitivity
     private var cancellables = Set<AnyCancellable>()
+
+    // Eye detection failure tracking
+    private var consecutiveFailureCount: Int = 0
+    private let failureThreshold: Int = 30  // 约2-3秒无法检测到眼睛（每秒处理约15帧）
 
     // Camera capture components
     private var captureSession: AVCaptureSession?
@@ -330,6 +336,9 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     }
 
     private func updateEyeState(_ currentEyeState: Bool) {
+        // 成功检测到眼睛，重置失败计数
+        resetDetectionFailure()
+
         DispatchQueue.main.async { [weak self] in
             if self?.isEyeOpen != currentEyeState {
                 self?.isEyeOpen = currentEyeState
@@ -339,12 +348,35 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     }
 
     private func pauseEyeTracking(reason: String) {
+        consecutiveFailureCount += 1
+
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
 
             if self.isEyeOpen {
                 print("Pausing eye tracking: \(reason)")
                 self.isEyeOpen = false
+            }
+
+            self.lastDetectionFailureReason = reason
+
+            // 如果连续失败次数超过阈值，设置 eyesNotDetected 标志
+            if self.consecutiveFailureCount >= self.failureThreshold && !self.eyesNotDetected {
+                self.eyesNotDetected = true
+                print("Eyes not detected for extended period: \(reason)")
+            }
+        }
+    }
+
+    private func resetDetectionFailure() {
+        if consecutiveFailureCount > 0 {
+            consecutiveFailureCount = 0
+            DispatchQueue.main.async { [weak self] in
+                if self?.eyesNotDetected == true {
+                    self?.eyesNotDetected = false
+                    self?.lastDetectionFailureReason = ""
+                    print("Eyes detection restored")
+                }
             }
         }
     }
