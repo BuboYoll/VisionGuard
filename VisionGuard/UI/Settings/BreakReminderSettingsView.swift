@@ -22,16 +22,10 @@ struct BreakReminderSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 标题
-                Text("休息提醒")
-                    .font(.title)
-                    .fontWeight(.bold)
-
+                // 说明文字
                 Text("遵循 20-20-20 规则：每工作一段时间后提醒您休息，看向远处让眼睛放松。")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-
-                Divider()
 
                 // 启用开关
                 Toggle("启用休息提醒", isOn: $preferencesService.breakReminderEnabled)
@@ -318,40 +312,49 @@ struct ImageDropView: View {
     var onImageDropped: ((NSImage) -> Void)?
     @State private var isTargeted = false
 
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(isTargeted ? Color.accentColor.opacity(0.1) : Color.gray.opacity(0.1))
-                .frame(height: 150)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(
-                            isTargeted ? Color.accentColor : Color.gray.opacity(0.3),
-                            style: StrokeStyle(lineWidth: 2, dash: [8])
-                        )
-                )
+    // 休息窗口的宽高比 (5:6)
+    private let targetAspectRatio: CGFloat = 5.0 / 6.0
+    private let previewHeight: CGFloat = 180
 
-            if let image = customImage {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(height: 130)
-                    .clipped()
-                    .cornerRadius(8)
-                    .padding(10)
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.largeTitle)
-                        .foregroundColor(.secondary)
-                    Text("拖拽图片到此处")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+    var body: some View {
+        HStack {
+            Spacer()
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(isTargeted ? Color.accentColor.opacity(0.1) : Color.gray.opacity(0.1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(
+                                isTargeted ? Color.accentColor : Color.gray.opacity(0.3),
+                                style: StrokeStyle(lineWidth: 2, dash: [8])
+                            )
+                    )
+
+                if let image = customImage {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: previewHeight * targetAspectRatio - 20, height: previewHeight - 20)
+                        .clipped()
+                        .cornerRadius(8)
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.largeTitle)
+                            .foregroundColor(.secondary)
+                        Text("拖拽图片到此处")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
-            handleDrop(providers: providers)
+            .frame(width: previewHeight * targetAspectRatio, height: previewHeight)
+            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+                handleDrop(providers: providers)
+            }
+
+            Spacer()
         }
     }
 
@@ -964,49 +967,73 @@ struct PreviewFlipClockView: View {
 struct PreviewFlipDigitView: View {
     let value: Int
 
+    private let digitWidth: CGFloat = 56
+    private let digitHeight: CGFloat = 80
+    private let halfHeight: CGFloat = 39
+    private let fontSize: CGFloat = 52
+
     var body: some View {
         ZStack {
+            // Shadow
             RoundedRectangle(cornerRadius: 8)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(white: 0.15), Color(white: 0.1)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 56, height: 80)
-                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                .fill(Color.black.opacity(0.3))
+                .frame(width: digitWidth, height: digitHeight)
+                .offset(y: 2)
+                .blur(radius: 4)
 
-            VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                // Top half
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(white: 0.12))
-                        .frame(width: 54, height: 38)
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 8,
+                        bottomLeadingRadius: 2,
+                        bottomTrailingRadius: 2,
+                        topTrailingRadius: 8
+                    )
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(white: 0.18), Color(white: 0.12)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
 
                     Text("\(value)")
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
+                        .font(.system(size: fontSize, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
-                        .offset(y: 16)
+                        .frame(width: digitWidth, height: digitHeight)
+                        .offset(y: halfHeight / 2 + 1)
                 }
+                .frame(width: digitWidth, height: halfHeight)
                 .clipped()
 
-                Rectangle()
-                    .fill(Color.black.opacity(0.5))
-                    .frame(width: 56, height: 2)
-
+                // Bottom half
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(white: 0.1))
-                        .frame(width: 54, height: 38)
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 2,
+                        bottomLeadingRadius: 8,
+                        bottomTrailingRadius: 8,
+                        topTrailingRadius: 2
+                    )
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(white: 0.10), Color(white: 0.08)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
 
                     Text("\(value)")
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
+                        .font(.system(size: fontSize, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
-                        .offset(y: -16)
+                        .frame(width: digitWidth, height: digitHeight)
+                        .offset(y: -halfHeight / 2 - 1)
                 }
+                .frame(width: digitWidth, height: halfHeight)
                 .clipped()
             }
         }
+        .frame(width: digitWidth, height: digitHeight)
     }
 }
 

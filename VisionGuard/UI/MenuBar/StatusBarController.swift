@@ -31,20 +31,51 @@ class StatusBarController {
     private var cancelBag = Set<AnyCancellable>()
     private var eyeTrackingCancelBag = Set<AnyCancellable>()
 
-    // Icons for menu bar
-    private let closedEyeImage: NSImage = {
-        let image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "Eye Closed") ?? NSImage()
-        image.size = NSSize(width: 18, height: 18)
-        image.isTemplate = true
-        return image
-    }()
+    // Icons for menu bar - dynamically generated based on style
+    private var currentIconStyle: String = "eye"
+    private var isAnimating = false
+    private var animationTimer: Timer?
 
-    private let openEyeImage: NSImage = {
-        let image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Eye Open") ?? NSImage()
+    private func getClosedIcon(for style: String) -> NSImage {
+        let symbolName: String
+        switch style {
+        case "cat":
+            symbolName = "cat"
+        case "runner":
+            symbolName = "figure.stand"
+        default:
+            symbolName = "eye.slash"
+        }
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Closed") ?? NSImage()
         image.size = NSSize(width: 18, height: 18)
         image.isTemplate = true
         return image
-    }()
+    }
+
+    private func getOpenIcon(for style: String) -> NSImage {
+        let symbolName: String
+        switch style {
+        case "cat":
+            symbolName = "cat.fill"
+        case "runner":
+            symbolName = "figure.run"
+        default:
+            symbolName = "eye"
+        }
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Open") ?? NSImage()
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
+    }
+
+    // Legacy properties for backward compatibility
+    private var closedEyeImage: NSImage {
+        getClosedIcon(for: preferencesService.blinkIconStyle)
+    }
+
+    private var openEyeImage: NSImage {
+        getOpenIcon(for: preferencesService.blinkIconStyle)
+    }
 
     // Work item for delayed fade action
     private var fadeDelayWorkItem: DispatchWorkItem?
@@ -55,13 +86,14 @@ class StatusBarController {
 
     init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-
-        if let button = statusItem.button {
-            button.image = closedEyeImage
-        }
-
         menu = NSMenu()
         menu.autoenablesItems = false
+
+        // 设置初始图标 - 在所有属性初始化后
+        if let button = statusItem.button {
+            let initialIcon = getClosedIcon(for: preferencesService.blinkIconStyle)
+            button.image = initialIcon
+        }
 
         buildMenu()
 
@@ -137,8 +169,22 @@ class StatusBarController {
     }
 
     private func breakReminderMenuTitle() -> String {
-        let status = preferencesService.breakReminderEnabled ? "已启用" : "已禁用"
-        return "休息提醒: \(status)"
+        if preferencesService.breakReminderEnabled {
+            let remainingSeconds = breakReminderService.remainingWorkSeconds
+            let totalSeconds = preferencesService.workInterval * 60
+
+            if remainingSeconds > 0 {
+                let minutes = remainingSeconds / 60
+                let seconds = remainingSeconds % 60
+                let remainingStr = String(format: "%d:%02d", minutes, seconds)
+                let totalStr = String(format: "%d:00", preferencesService.workInterval)
+                return "休息提醒: \(remainingStr) / \(totalStr)"
+            } else {
+                return "休息提醒: 已启用"
+            }
+        } else {
+            return "休息提醒: 已禁用"
+        }
     }
 
     private func colorTempMenuTitle() -> String {
@@ -184,9 +230,34 @@ class StatusBarController {
             }
             .store(in: &cancelBag)
 
+        // 监听图标样式变化
+        preferencesService.$blinkIconStyle
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newStyle in
+                guard let self = self else { return }
+                self.currentIconStyle = newStyle
+                // 更新当前显示的图标
+                if let button = self.statusItem.button {
+                    if self.preferencesService.blinkReminderEnabled {
+                        button.image = self.closedEyeImage
+                    }
+                }
+            }
+            .store(in: &cancelBag)
+
         // 监听休息提醒状态变化
         preferencesService.$breakReminderEnabled
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                self.breakReminderMenuItem?.title = self.breakReminderMenuTitle()
+            }
+            .store(in: &cancelBag)
+
+        // 监听休息倒计时变化（每秒更新菜单标题）
+        breakReminderService.$remainingWorkSeconds
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self = self else { return }

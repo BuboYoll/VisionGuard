@@ -62,10 +62,50 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
         // Discover available cameras
         discoverAvailableCameras()
+
+        // 监听摄像头连接/断开事件
+        setupCameraObservers()
+    }
+
+    /// 设置摄像头连接/断开监听
+    private func setupCameraObservers() {
+        // 监听设备连接
+        NotificationCenter.default.addObserver(
+            forName: AVCaptureDevice.wasConnectedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self = self else { return }
+            if let device = notification.object as? AVCaptureDevice {
+                print("Camera connected: \(device.localizedName)")
+            }
+            // 延迟重新发现摄像头，给设备初始化的时间
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.discoverAvailableCameras()
+            }
+        }
+
+        // 监听设备断开
+        NotificationCenter.default.addObserver(
+            forName: AVCaptureDevice.wasDisconnectedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self = self else { return }
+            if let device = notification.object as? AVCaptureDevice {
+                print("Camera disconnected: \(device.localizedName)")
+            }
+            // 立即更新摄像头列表
+            self.discoverAvailableCameras()
+        }
     }
 
     deinit {
         print("EyeTrackingService being deinitialized")
+
+        // 移除摄像头连接/断开监听
+        NotificationCenter.default.removeObserver(self, name: AVCaptureDevice.wasConnectedNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
 
         cancellables.removeAll()
 
@@ -418,7 +458,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
     func discoverAvailableCameras() {
         let discoverySession = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .externalUnknown],
+            deviceTypes: [.builtInWideAngleCamera, .external],
             mediaType: .video,
             position: .unspecified
         )

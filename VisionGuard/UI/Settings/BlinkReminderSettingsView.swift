@@ -11,6 +11,7 @@ import AVFoundation
 struct BlinkReminderSettingsView: View {
     @ObservedObject var preferencesService: PreferencesService
     @State private var availableCameras: [(id: String, name: String)] = []
+    @State private var isLoadingCameras = true
 
     // 预定义颜色
     private let predefinedColors: [(name: String, color: Color)] = [
@@ -28,16 +29,10 @@ struct BlinkReminderSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 标题
-                Text("眨眼提醒")
-                    .font(.title)
-                    .fontWeight(.bold)
-
+                // 说明文字
                 Text("使用摄像头检测眨眼频率，当您长时间不眨眼时，屏幕会渐变提醒您眨眼。")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-
-                Divider()
 
                 // 启用开关
                 Toggle("启用眨眼提醒", isOn: $preferencesService.blinkReminderEnabled)
@@ -119,11 +114,56 @@ struct BlinkReminderSettingsView: View {
                     .padding(.vertical, 4)
                 }
 
+                // 状态栏图标样式
+                GroupBox("状态栏图标") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("选择眨眼提醒时状态栏显示的图标样式")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        HStack(spacing: 16) {
+                            BlinkIconStyleButton(
+                                title: "眼睛",
+                                systemImage: "eye",
+                                isSelected: preferencesService.blinkIconStyle == "eye",
+                                action: { preferencesService.blinkIconStyle = "eye" }
+                            )
+
+                            BlinkIconStyleButton(
+                                title: "小猫",
+                                systemImage: "cat",
+                                isSelected: preferencesService.blinkIconStyle == "cat",
+                                action: { preferencesService.blinkIconStyle = "cat" }
+                            )
+
+                            BlinkIconStyleButton(
+                                title: "奔跑",
+                                systemImage: "figure.run",
+                                isSelected: preferencesService.blinkIconStyle == "runner",
+                                action: { preferencesService.blinkIconStyle = "runner" }
+                            )
+                        }
+
+                        Text("图标会在检测到眨眼时显示动画效果")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 // 摄像头选择
                 GroupBox("摄像头") {
                     VStack(alignment: .leading, spacing: 8) {
-                        if availableCameras.isEmpty {
-                            Text("正在检测摄像头...")
+                        if isLoadingCameras {
+                            HStack {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                                Text("正在检测摄像头...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if availableCameras.isEmpty {
+                            Text("未检测到摄像头")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         } else {
@@ -136,7 +176,19 @@ struct BlinkReminderSettingsView: View {
                                 }
                             }
                             .pickerStyle(.menu)
+
+                            Text("已检测到 \(availableCameras.count) 个摄像头")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
                         }
+
+                        Button(action: {
+                            discoverCameras()
+                        }) {
+                            Label("刷新摄像头列表", systemImage: "arrow.clockwise")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.link)
                     }
                     .padding(.vertical, 4)
                 }
@@ -150,21 +202,61 @@ struct BlinkReminderSettingsView: View {
         }
     }
 
+    private func discoverCameras() {
+        isLoadingCameras = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let discoverySession = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInWideAngleCamera, .external],
+                mediaType: .video,
+                position: .unspecified
+            )
+
+            let cameras = discoverySession.devices.map { device in
+                (id: device.uniqueID, name: device.localizedName)
+            }
+
+            DispatchQueue.main.async {
+                self.availableCameras = cameras
+                self.isLoadingCameras = false
+            }
+        }
+    }
+
     private func isColorSelected(_ color: Color) -> Bool {
         let nsColor = NSColor(color)
         return preferencesService.fadeColor.isClose(to: nsColor)
     }
+}
 
-    private func discoverCameras() {
-        let discoverySession = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .externalUnknown],
-            mediaType: .video,
-            position: .unspecified
-        )
+// MARK: - Blink Icon Style Button
 
-        availableCameras = discoverySession.devices.map { device in
-            (id: device.uniqueID, name: device.localizedName)
+struct BlinkIconStyleButton: View {
+    let title: String
+    let systemImage: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 24))
+                    .foregroundColor(isSelected ? .accentColor : .secondary)
+
+                Text(title)
+                    .font(.caption)
+                    .fontWeight(isSelected ? .semibold : .regular)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(isSelected ? Color.accentColor.opacity(0.1) : Color.gray.opacity(0.05))
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
         }
+        .buttonStyle(.plain)
     }
 }
 

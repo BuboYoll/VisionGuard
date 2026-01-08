@@ -306,9 +306,9 @@ class FadeService: ObservableObject {
 
         removeFade()
 
-        DispatchQueue.main.async {
-            self.preferencesService.blinkReminderEnabled = false
-        }
+//        DispatchQueue.main.async {
+//            self.preferencesService.blinkReminderEnabled = false
+//        }
     }
 }
 
@@ -325,7 +325,7 @@ struct FadeView: View {
             .opacity(opacity)
             .edgesIgnoringSafeArea(.all)
             .animation(.easeInOut(duration: animationDuration), value: opacity)
-            .onChange(of: opacity) { newValue in
+            .onChange(of: opacity) { oldValue, newValue in
                 if let completion = onAnimationComplete {
                     DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration + 0.05) {
                         completion()

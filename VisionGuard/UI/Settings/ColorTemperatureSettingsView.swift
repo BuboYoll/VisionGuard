@@ -14,16 +14,10 @@ struct ColorTemperatureSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // 标题
-                Text("护眼色温")
-                    .font(.title)
-                    .fontWeight(.bold)
-
+                // 说明文字
                 Text("根据日出日落自动调整屏幕色温，减少蓝光对眼睛和睡眠的影响。")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-
-                Divider()
 
                 // 启用开关
                 Toggle("启用护眼色温", isOn: $preferencesService.colorTempEnabled)

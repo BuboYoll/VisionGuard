@@ -13,6 +13,7 @@ struct BreakReminderView: View {
     @State private var showSnoozeOptions = false
     @State private var appeared = false
     @State private var backgroundImage: NSImage? = nil
+    @State private var extractedColors: (primary: Color, secondary: Color) = (.white, .white.opacity(0.7))
 
     var body: some View {
         ZStack {
@@ -80,7 +81,9 @@ struct BreakReminderView: View {
                     // 默认圆形进度条样式
                     CircleTimerView(
                         remainingSeconds: service.remainingBreakSeconds,
-                        progress: service.breakProgressPercentage
+                        progress: service.breakProgressPercentage,
+                        primaryColor: extractedColors.primary,
+                        secondaryColor: extractedColors.secondary
                     )
                     .scaleEffect(appeared ? 1 : 0.8)
                     .opacity(appeared ? 1 : 0)
@@ -161,9 +164,86 @@ struct BreakReminderView: View {
     private func loadCustomImage() {
         guard let imagePath = preferencesService.breakReminderImagePath else {
             backgroundImage = nil
+            extractedColors = (.white, .white.opacity(0.7))
             return
         }
         backgroundImage = NSImage(contentsOfFile: imagePath)
+
+        // 提取图片主色调用于进度条
+        if let image = backgroundImage {
+            extractedColors = extractDominantColors(from: image)
+        }
+    }
+
+    /// 从图片中提取主色调（选择明亮的颜色用于进度条显示）
+    private func extractDominantColors(from image: NSImage) -> (primary: Color, secondary: Color) {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return (.white, .white.opacity(0.7))
+        }
+
+        let width = 50
+        let height = 50
+        let bytesPerPixel = 4
+        let bytesPerRow = bytesPerPixel * width
+        var pixelData = [UInt8](repeating: 0, count: width * height * bytesPerPixel)
+
+        guard let context = CGContext(
+            data: &pixelData,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return (.white, .white.opacity(0.7))
+        }
+
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        // 收集颜色样本
+        var colorSamples: [(r: CGFloat, g: CGFloat, b: CGFloat, brightness: CGFloat)] = []
+
+        for y in stride(from: 0, to: height, by: 5) {
+            for x in stride(from: 0, to: width, by: 5) {
+                let offset = (y * width + x) * bytesPerPixel
+                let r = CGFloat(pixelData[offset]) / 255.0
+                let g = CGFloat(pixelData[offset + 1]) / 255.0
+                let b = CGFloat(pixelData[offset + 2]) / 255.0
+
+                // 计算亮度 (luminance)
+                let brightness = 0.299 * r + 0.587 * g + 0.114 * b
+
+                // 计算饱和度
+                let maxC = max(r, g, b)
+                let minC = min(r, g, b)
+                let saturation = maxC > 0 ? (maxC - minC) / maxC : 0
+
+                // 只选择较亮且有一定饱和度的颜色
+                if brightness > 0.3 && saturation > 0.15 {
+                    colorSamples.append((r, g, b, brightness))
+                }
+            }
+        }
+
+        // 如果没有找到合适的颜色，返回默认白色
+        guard !colorSamples.isEmpty else {
+            return (.white, .white.opacity(0.7))
+        }
+
+        // 按亮度排序，取较亮的颜色
+        let sortedColors = colorSamples.sorted { $0.brightness > $1.brightness }
+
+        // 主色：取最亮的颜色
+        let primary = sortedColors.first!
+        let primaryColor = Color(red: primary.r, green: primary.g, blue: primary.b)
+
+        // 次色：取中等亮度的颜色（如果有的话）
+        let middleIndex = sortedColors.count / 3
+        let secondary = sortedColors[min(middleIndex, sortedColors.count - 1)]
+        let secondaryColor = Color(red: secondary.r, green: secondary.g, blue: secondary.b)
+
+        return (primaryColor, secondaryColor)
     }
 }
 
@@ -172,19 +252,26 @@ struct BreakReminderView: View {
 struct CircleTimerView: View {
     let remainingSeconds: Int
     let progress: Double
+    var primaryColor: Color = .white
+    var secondaryColor: Color = .white.opacity(0.7)
 
     var body: some View {
         ZStack {
             // Background circle
             Circle()
-                .stroke(Color.white.opacity(0.2), lineWidth: 8)
+                .stroke(primaryColor.opacity(0.2), lineWidth: 8)
                 .frame(width: 140, height: 140)
 
-            // Progress circle
+            // Progress circle with gradient
             Circle()
                 .trim(from: 0, to: CGFloat(progress))
                 .stroke(
-                    Color.white,
+                    AngularGradient(
+                        colors: [secondaryColor, primaryColor, primaryColor],
+                        center: .center,
+                        startAngle: .degrees(0),
+                        endAngle: .degrees(360)
+                    ),
                     style: StrokeStyle(lineWidth: 8, lineCap: .round)
                 )
                 .frame(width: 140, height: 140)
@@ -298,95 +385,85 @@ struct FlipDigitView: View {
     let value: Int
     let isAnimating: Bool
 
+    private let digitWidth: CGFloat = 56
+    private let digitHeight: CGFloat = 80
+    private let halfHeight: CGFloat = 39
+    private let fontSize: CGFloat = 52
+
     var body: some View {
         ZStack {
-            // Card background
+            // Card background shadow
             RoundedRectangle(cornerRadius: 8)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(white: 0.15),
-                            Color(white: 0.1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 56, height: 80)
-                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                .fill(Color.black.opacity(0.3))
+                .frame(width: digitWidth, height: digitHeight)
+                .offset(y: 2)
+                .blur(radius: 4)
 
-            // Top half
-            VStack(spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(white: 0.12))
-                        .frame(width: 54, height: 38)
+            VStack(spacing: 2) {
+                // Top half card
+                topHalfCard
 
-                    Text("\(value)")
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .offset(y: 16)
-                }
-                .clipped()
-
-                // Divider line
-                Rectangle()
-                    .fill(Color.black.opacity(0.5))
-                    .frame(width: 56, height: 2)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color(white: 0.1))
-                        .frame(width: 54, height: 38)
-
-                    Text("\(value)")
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .offset(y: -16)
-                }
-                .clipped()
-            }
-
-            // Flip animation overlay
-            if isAnimating {
-                FlipAnimationOverlay(value: value)
+                // Bottom half card
+                bottomHalfCard
             }
         }
+        .frame(width: digitWidth, height: digitHeight)
     }
-}
 
-// MARK: - Flip Animation Overlay
-
-struct FlipAnimationOverlay: View {
-    let value: Int
-    @State private var rotation: Double = 0
-
-    var body: some View {
+    private var topHalfCard: some View {
         ZStack {
-            // Top flipping card
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(white: 0.12))
-                .frame(width: 54, height: 38)
-                .overlay(
-                    Text("\(value)")
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .offset(y: 16)
+            // Background
+            UnevenRoundedRectangle(
+                topLeadingRadius: 8,
+                bottomLeadingRadius: 2,
+                bottomTrailingRadius: 2,
+                topTrailingRadius: 8
+            )
+            .fill(
+                LinearGradient(
+                    colors: [Color(white: 0.18), Color(white: 0.12)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                .clipped()
-                .rotation3DEffect(
-                    .degrees(rotation),
-                    axis: (x: 1, y: 0, z: 0),
-                    anchor: .bottom,
-                    perspective: 0.5
+            )
+
+            // Digit - show only top half
+            Text("\(value)")
+                .font(.system(size: fontSize, weight: .bold, design: .monospaced))
+                .foregroundColor(.white)
+                .frame(width: digitWidth, height: digitHeight)
+                .offset(y: halfHeight / 2 + 1)
+        }
+        .frame(width: digitWidth, height: halfHeight)
+        .clipped()
+    }
+
+    private var bottomHalfCard: some View {
+        ZStack {
+            // Background
+            UnevenRoundedRectangle(
+                topLeadingRadius: 2,
+                bottomLeadingRadius: 8,
+                bottomTrailingRadius: 8,
+                topTrailingRadius: 2
+            )
+            .fill(
+                LinearGradient(
+                    colors: [Color(white: 0.10), Color(white: 0.08)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-                .offset(y: -20)
+            )
+
+            // Digit - show only bottom half
+            Text("\(value)")
+                .font(.system(size: fontSize, weight: .bold, design: .monospaced))
+                .foregroundColor(.white)
+                .frame(width: digitWidth, height: digitHeight)
+                .offset(y: -halfHeight / 2 - 1)
         }
-        .onAppear {
-            withAnimation(.easeIn(duration: 0.15)) {
-                rotation = -90
-            }
-        }
+        .frame(width: digitWidth, height: halfHeight)
+        .clipped()
     }
 }
 

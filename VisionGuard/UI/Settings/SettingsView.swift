@@ -47,19 +47,24 @@ struct SettingsView: View {
             }
             .listStyle(.sidebar)
             .frame(minWidth: 180)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 250)
         } detail: {
             // 右侧内容区
-            switch selectedTab {
-            case .blinkReminder:
-                BlinkReminderSettingsView(preferencesService: preferencesService)
-            case .breakReminder:
-                BreakReminderSettingsView(preferencesService: preferencesService)
-            case .colorTemperature:
-                ColorTemperatureSettingsView(
-                    preferencesService: preferencesService,
-                    colorTemperatureService: colorTemperatureService
-                )
+            Group {
+                switch selectedTab {
+                case .blinkReminder:
+                    BlinkReminderSettingsView(preferencesService: preferencesService)
+                case .breakReminder:
+                    BreakReminderSettingsView(preferencesService: preferencesService)
+                case .colorTemperature:
+                    ColorTemperatureSettingsView(
+                        preferencesService: preferencesService,
+                        colorTemperatureService: colorTemperatureService
+                    )
+                }
             }
+            .navigationTitle(selectedTab.rawValue)
+            .navigationSubtitle("VisionGuard")
         }
         .frame(minWidth: 650, minHeight: 450)
     }
@@ -93,7 +98,7 @@ class SettingsWindowController {
         window.minSize = NSSize(width: 650, height: 450)
 
         // 2. 关键设置：让标题栏透明，通过 toolbarStyle 统一风格
-        window.titlebarAppearsTransparent = true
+        window.titlebarAppearsTransparent = false
         
         // 这一步是为了让侧边栏背景能正确延伸到红绿灯按钮后面
         // 并且让 SwiftUI 正确计算顶部安全距离

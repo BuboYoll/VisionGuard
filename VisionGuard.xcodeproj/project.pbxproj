@@ -261,7 +261,7 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Detect blinking";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
-				INFOPLIST_KEY_NSLocationUsageDescription = "";
+				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -299,7 +299,7 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Detect blinking";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
-				INFOPLIST_KEY_NSLocationUsageDescription = "";
+				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

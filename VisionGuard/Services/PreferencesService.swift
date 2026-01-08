@@ -67,6 +67,7 @@ class PreferencesService: ObservableObject {
         }
     }
     @Published var selectedCameraID: String? = nil
+    @Published var blinkIconStyle: String = Constants.defaultBlinkIconStyle  // eye, cat, runner
 
     // MARK: - Break Reminder Settings (休息提醒)
     @Published var breakReminderEnabled: Bool = Constants.defaultBreakReminderEnabled
@@ -170,6 +171,9 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.selectedCameraID) {
             selectedCameraID = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.blinkIconStyle) {
+            blinkIconStyle = stored
         }
 
         // Break Reminder
@@ -291,6 +295,13 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.selectedCameraID)
+            }
+            .store(in: &cancellables)
+
+        $blinkIconStyle
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.blinkIconStyle)
             }
             .store(in: &cancellables)
 

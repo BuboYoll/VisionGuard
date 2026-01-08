@@ -30,6 +30,9 @@ enum Constants {
     static let minEARSensitivity: Double = 0.1 // high sensitivity (lower threshold = more sensitive)
     static let maxEARSensitivity: Double = 0.22 // low sensitivity
 
+    // 眨眼图标样式
+    static let defaultBlinkIconStyle: String = "eye" // eye, cat, runner
+
     // MARK: - Break Reminder (休息提醒 - 20-20-20规则)
     static let defaultBreakReminderEnabled: Bool = false
     static let defaultWorkInterval: Int = 20 // minutes
@@ -82,6 +85,7 @@ enum Constants {
         static let fadeColor = "fadeColor"
         static let earSensitivity = "earSensitivity"
         static let selectedCameraID = "selectedCameraID"
+        static let blinkIconStyle = "blinkIconStyle"
 
         // Break Reminder
         static let breakReminderEnabled = "breakReminderEnabled"
