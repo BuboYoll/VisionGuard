@@ -23,6 +23,20 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     private var cachedEARSensitivity: Double = Constants.defaultEARSensitivity
     private var cancellables = Set<AnyCancellable>()
 
+    // MARK: - Blink Statistics Tracking
+    /// 眨眼次数统计（用于计算每分钟眨眼频率）
+    private var blinkCount: Int = 0
+    /// 上一次眼睛状态，用于检测眨眼（睁眼->闭眼->睁眼）
+    private var previousEyeStateForBlink: Bool? = nil
+    /// 是否处于闭眼状态（用于检测完整的眨眼周期）
+    private var isInBlinkCycle: Bool = false
+    /// 有效追踪时间开始点
+    private var validTrackingStartTime: Date? = nil
+    /// 累计有效追踪时间（秒）
+    private var totalValidTrackingTime: TimeInterval = 0
+    /// 当前是否处于有效追踪状态
+    private var isValidlyTracking: Bool = false
+
     // Eye detection failure tracking
     private var consecutiveFailureCount: Int = 0
     private let failureThreshold: Int = 30  // 约2-3秒无法检测到眼睛（每秒处理约15帧）
@@ -36,9 +50,22 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // Vision request
     private let faceLandmarksRequest = VNDetectFaceLandmarksRequest()
 
-    // Frame skipping for performance
+    // Frame skipping for performance.
+    // 摄像头本身已经被锁到 ~10fps（见 setupCameraCapture），这里再隔帧处理一次，
+    // 实际 Vision 调用频率约 5fps —— 对眨眼检测足够（典型眨眼持续 ~250ms）。
     private var frameCounter = 0
-    private let frameProcessingInterval = 2 // Process every 2nd frame
+    private let frameProcessingInterval = 2
+
+    // Capture frame rate (fps) cap to reduce CPU/GPU/Neural Engine usage.
+    // BlinkMore 默认让摄像头按 30fps 输出，丢弃多余帧只在 CPU 侧节流；
+    // 这里直接限制摄像头硬件帧率，减少 ISP/编解码与 Vision 工作量。
+    private let captureFrameRate: Int32 = 10
+
+    // Track whether processing was paused due to display sleep.
+    private var pausedForDisplaySleep = false
+
+    // Block-based notification observer tokens (need explicit removal).
+    private var notificationObservers: [NSObjectProtocol] = []
 
     // Eye Aspect Ratio (EAR) threshold
     private var earThreshold: Double {
@@ -65,6 +92,51 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
         // 监听摄像头连接/断开事件
         setupCameraObservers()
+
+        // 监听显示器睡眠/唤醒事件，关屏时暂停摄像头节能
+        setupDisplaySleepObservers()
+    }
+
+    /// 监听显示器睡眠 / 系统唤醒，节省关屏期间的能耗
+    private func setupDisplaySleepObservers() {
+        let workspaceNC = NSWorkspace.shared.notificationCenter
+
+        let sleepToken = workspaceNC.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.pauseForDisplaySleep()
+        }
+        notificationObservers.append(sleepToken)
+
+        let wakeToken = workspaceNC.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.resumeAfterDisplayWake()
+        }
+        notificationObservers.append(wakeToken)
+    }
+
+    private func pauseForDisplaySleep() {
+        guard isActive, let session = captureSession, session.isRunning else { return }
+        pausedForDisplaySleep = true
+        captureSessionQueue.async { [weak self] in
+            self?.captureSession?.stopRunning()
+            print("Eye tracking paused (display sleep)")
+        }
+    }
+
+    private func resumeAfterDisplayWake() {
+        guard pausedForDisplaySleep else { return }
+        pausedForDisplaySleep = false
+        captureSessionQueue.async { [weak self] in
+            guard let self = self, let session = self.captureSession, !session.isRunning else { return }
+            session.startRunning()
+            print("Eye tracking resumed (display wake)")
+        }
     }
 
     /// 设置摄像头连接/断开监听
@@ -106,6 +178,14 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         // 移除摄像头连接/断开监听
         NotificationCenter.default.removeObserver(self, name: AVCaptureDevice.wasConnectedNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: AVCaptureDevice.wasDisconnectedNotification, object: nil)
+
+        // 移除 block-based 显示器睡眠监听 token（self 不是这些观察者，
+        // 必须通过 token 移除）
+        let workspaceNC = NSWorkspace.shared.notificationCenter
+        for token in notificationObservers {
+            workspaceNC.removeObserver(token)
+        }
+        notificationObservers.removeAll()
 
         cancellables.removeAll()
 
@@ -241,7 +321,15 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
     private func setupCameraCapture() {
         let session = AVCaptureSession()
-        session.sessionPreset = .medium
+        // 用最小可行的分辨率减少 ISP 开销和后续 Vision 计算量。
+        // .cif352x288 在 macOS 上对面部 landmark 检测仍然完全够用。
+        if session.canSetSessionPreset(.cif352x288) {
+            session.sessionPreset = .cif352x288
+        } else if session.canSetSessionPreset(.low) {
+            session.sessionPreset = .low
+        } else {
+            session.sessionPreset = .medium
+        }
 
         guard let device = getSelectedCameraDevice() else {
             print("Failed to access selected camera")
@@ -261,10 +349,17 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             return
         }
 
+        // 锁帧率到 captureFrameRate（默认 10fps），从硬件层就不再请求 30fps 帧。
+        // 这是 M-series Mac 上眼动追踪能耗最大的优化点。
+        configureFrameRate(for: device, fps: captureFrameRate)
+
         let videoOutput = AVCaptureVideoDataOutput()
         videoOutput.setSampleBufferDelegate(self, queue: videoDataOutputQueue)
         videoOutput.alwaysDiscardsLateVideoFrames = true
-        videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        // YpCbCr (NV12) 比 BGRA 节省 ~62% 内存带宽；Vision 完全支持。
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        ]
 
         if session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
@@ -285,6 +380,37 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         }
 
         self.captureSession = session
+    }
+
+    /// 通过 lockForConfiguration 把摄像头硬件锁定到 fps，避免 30fps 时
+    /// ISP / 编码 / 后续 Vision 全链路的多余开销。
+    private func configureFrameRate(for device: AVCaptureDevice, fps: Int32) {
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+
+            let frameDuration = CMTime(value: 1, timescale: fps)
+
+            // 不是所有 device format 都支持任意 fps，需要匹配支持的范围。
+            let supportsRate = device.activeFormat.videoSupportedFrameRateRanges.contains { range in
+                CMTimeCompare(frameDuration, range.minFrameDuration) >= 0 &&
+                CMTimeCompare(frameDuration, range.maxFrameDuration) <= 0
+            }
+
+            if supportsRate {
+                device.activeVideoMinFrameDuration = frameDuration
+                device.activeVideoMaxFrameDuration = frameDuration
+                print("Camera locked to \(fps) fps")
+            } else if let range = device.activeFormat.videoSupportedFrameRateRanges.first {
+                // 退而求其次：用支持的最低 fps
+                device.activeVideoMinFrameDuration = range.maxFrameDuration
+                device.activeVideoMaxFrameDuration = range.maxFrameDuration
+                let actualFps = Int(round(1.0 / CMTimeGetSeconds(range.maxFrameDuration)))
+                print("Camera does not support \(fps) fps; using min supported \(actualFps) fps")
+            }
+        } catch {
+            print("Failed to lock camera frame rate: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
@@ -379,6 +505,23 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         // 成功检测到眼睛，重置失败计数
         resetDetectionFailure()
 
+        // 开始/恢复有效追踪时间
+        startValidTracking()
+
+        // 检测眨眼：从睁眼 -> 闭眼 -> 睁眼 算一次眨眼
+        if let previousState = previousEyeStateForBlink {
+            if previousState && !currentEyeState {
+                // 眼睛从睁开变为闭上，进入眨眼周期
+                isInBlinkCycle = true
+            } else if !previousState && currentEyeState && isInBlinkCycle {
+                // 眼睛从闭上变为睁开，且在眨眼周期中，计为一次眨眼
+                blinkCount += 1
+                isInBlinkCycle = false
+                print("Blink detected! Total blinks: \(blinkCount)")
+            }
+        }
+        previousEyeStateForBlink = currentEyeState
+
         DispatchQueue.main.async { [weak self] in
             if self?.isEyeOpen != currentEyeState {
                 self?.isEyeOpen = currentEyeState
@@ -388,10 +531,17 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     }
 
     private func pauseEyeTracking(reason: String) {
-        consecutiveFailureCount += 1
+        // 暂停有效追踪时间（无法检测到眼睛时不计入有效时间）
+        pauseValidTracking()
 
+        // 重置眨眼周期状态
+        isInBlinkCycle = false
+
+        // 所有 consecutiveFailureCount 的访问统一在主线程，避免竞态
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+
+            self.consecutiveFailureCount += 1
 
             if self.isEyeOpen {
                 print("Pausing eye tracking: \(reason)")
@@ -409,14 +559,16 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     }
 
     private func resetDetectionFailure() {
-        if consecutiveFailureCount > 0 {
-            consecutiveFailureCount = 0
-            DispatchQueue.main.async { [weak self] in
-                if self?.eyesNotDetected == true {
-                    self?.eyesNotDetected = false
-                    self?.lastDetectionFailureReason = ""
-                    print("Eyes detection restored")
-                }
+        // 所有 consecutiveFailureCount 的访问统一在主线程，避免竞态
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            guard self.consecutiveFailureCount > 0 else { return }
+
+            self.consecutiveFailureCount = 0
+            if self.eyesNotDetected {
+                self.eyesNotDetected = false
+                self.lastDetectionFailureReason = ""
+                print("Eyes detection restored")
             }
         }
     }
@@ -521,6 +673,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                     let input = try AVCaptureDeviceInput(device: newDevice)
                     if let session = self.captureSession, session.canAddInput(input) {
                         session.addInput(input)
+                        // 新摄像头也要加上同样的帧率限制
+                        self.configureFrameRate(for: newDevice, fps: self.captureFrameRate)
                         session.startRunning()
                         print("Successfully switched camera")
                     } else {
@@ -530,6 +684,71 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
                     print("Failed to create input for new camera: \(error.localizedDescription)")
                 }
             }
+        }
+    }
+
+    // MARK: - Blink Statistics Methods
+
+    /// 开始或恢复有效追踪时间
+    private func startValidTracking() {
+        if !isValidlyTracking {
+            isValidlyTracking = true
+            validTrackingStartTime = Date()
+            print("Valid tracking started/resumed")
+        }
+    }
+
+    /// 暂停有效追踪时间，并累计已追踪的时间
+    private func pauseValidTracking() {
+        if isValidlyTracking, let startTime = validTrackingStartTime {
+            let elapsed = Date().timeIntervalSince(startTime)
+            totalValidTrackingTime += elapsed
+            isValidlyTracking = false
+            validTrackingStartTime = nil
+            print("Valid tracking paused. Added \(String(format: "%.1f", elapsed))s, total: \(String(format: "%.1f", totalValidTrackingTime))s")
+        }
+    }
+
+    /// 获取眨眼统计数据
+    /// - Returns: 元组包含：眨眼次数、每分钟平均眨眼次数、有效追踪分钟数
+    func getBlinkStatistics() -> (blinkCount: Int, blinksPerMinute: Double, validMinutes: Double) {
+        // 计算当前有效追踪时间（包括正在进行的追踪）
+        var currentValidTime = totalValidTrackingTime
+        if isValidlyTracking, let startTime = validTrackingStartTime {
+            currentValidTime += Date().timeIntervalSince(startTime)
+        }
+
+        let validMinutes = currentValidTime / 60.0
+
+        // 计算每分钟眨眼次数
+        let blinksPerMinute: Double
+        if validMinutes > 0 {
+            blinksPerMinute = Double(blinkCount) / validMinutes
+        } else {
+            blinksPerMinute = 0
+        }
+
+        print("Blink statistics: \(blinkCount) blinks in \(String(format: "%.1f", validMinutes)) minutes = \(String(format: "%.1f", blinksPerMinute)) blinks/min")
+
+        return (blinkCount, blinksPerMinute, validMinutes)
+    }
+
+    /// 重置眨眼统计数据（开始新的工作周期时调用）
+    func resetBlinkStatistics() {
+        // 先暂停当前追踪以累计时间
+        pauseValidTracking()
+
+        // 重置所有统计数据
+        blinkCount = 0
+        totalValidTrackingTime = 0
+        previousEyeStateForBlink = nil
+        isInBlinkCycle = false
+
+        print("Blink statistics reset")
+
+        // 如果当前正在追踪，重新开始
+        if isActive && !eyesNotDetected {
+            startValidTracking()
         }
     }
 }

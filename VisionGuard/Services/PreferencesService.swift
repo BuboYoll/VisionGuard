@@ -66,11 +66,30 @@ class PreferencesService: ObservableObject {
             }
         }
     }
+    @Published var fadeCoverage: Double = Constants.defaultFadeCoverage {
+        didSet {
+            let clamped = max(Constants.minFadeCoverage, min(Constants.maxFadeCoverage, fadeCoverage))
+            if clamped != fadeCoverage {
+                DispatchQueue.main.async { self.fadeCoverage = clamped }
+            }
+        }
+    }
+    @Published var fadeOpacity: Double = Constants.defaultFadeOpacity {
+        didSet {
+            let clamped = max(Constants.minFadeOpacity, min(Constants.maxFadeOpacity, fadeOpacity))
+            if clamped != fadeOpacity {
+                DispatchQueue.main.async { self.fadeOpacity = clamped }
+            }
+        }
+    }
     @Published var selectedCameraID: String? = nil
-    @Published var blinkIconStyle: String = Constants.defaultBlinkIconStyle  // eye, cat, runner
+    @Published var blinkIconStyle: String = Constants.defaultBlinkIconStyle  // eye, cat, parrot, custom
+    @Published var customOpenEyeIconPath: String? = nil  // 自定义睁眼图标路径
+    @Published var customClosedEyeIconPath: String? = nil  // 自定义闭眼图标路径
 
     // MARK: - Break Reminder Settings (休息提醒)
     @Published var breakReminderEnabled: Bool = Constants.defaultBreakReminderEnabled
+    @Published var showBlinkStatistics: Bool = false  // 是否在休息时显示眨眼统计
     @Published var workInterval: Int = Constants.defaultWorkInterval {
         didSet {
             let clamped = max(Constants.minWorkInterval, min(Constants.maxWorkInterval, workInterval))
@@ -81,9 +100,11 @@ class PreferencesService: ObservableObject {
             }
         }
     }
+    @Published var customMinBreakDuration: Int = Constants.minBreakDuration  // 用户自定义最小休息时长
+    @Published var customMaxBreakDuration: Int = Constants.maxBreakDuration  // 用户自定义最大休息时长
     @Published var breakDuration: Int = Constants.defaultBreakDuration {
         didSet {
-            let clamped = max(Constants.minBreakDuration, min(Constants.maxBreakDuration, breakDuration))
+            let clamped = max(customMinBreakDuration, min(customMaxBreakDuration, breakDuration))
             if clamped != breakDuration {
                 DispatchQueue.main.async {
                     self.breakDuration = clamped
@@ -99,6 +120,17 @@ class PreferencesService: ObservableObject {
 
     // MARK: - Color Temperature Settings (色温调节)
     @Published var colorTempEnabled: Bool = Constants.defaultColorTempEnabled
+    @Published var colorTempAutoMode: Bool = Constants.defaultColorTempAutoMode  // false = 手动, true = 自动
+    @Published var manualTemperature: Int = Constants.defaultManualTemperature {
+        didSet {
+            let clamped = max(Constants.minTemperature, min(Constants.maxTemperature, manualTemperature))
+            if clamped != manualTemperature {
+                DispatchQueue.main.async {
+                    self.manualTemperature = clamped
+                }
+            }
+        }
+    }
     @Published var dayTemperature: Int = Constants.defaultDayTemperature {
         didSet {
             let clamped = max(Constants.minTemperature, min(Constants.maxTemperature, dayTemperature))
@@ -156,6 +188,12 @@ class PreferencesService: ObservableObject {
            let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: colorData) {
             fadeColor = color
         }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.fadeCoverage) as? Double {
+            fadeCoverage = max(Constants.minFadeCoverage, min(Constants.maxFadeCoverage, stored))
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.fadeOpacity) as? Double {
+            fadeOpacity = max(Constants.minFadeOpacity, min(Constants.maxFadeOpacity, stored))
+        }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.earSensitivity) as? Double {
             // Discretize the stored EAR sensitivity value
             let range = Constants.maxEARSensitivity - Constants.minEARSensitivity
@@ -175,13 +213,28 @@ class PreferencesService: ObservableObject {
         if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.blinkIconStyle) {
             blinkIconStyle = stored
         }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.customOpenEyeIconPath) {
+            customOpenEyeIconPath = stored
+        }
+        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.customClosedEyeIconPath) {
+            customClosedEyeIconPath = stored
+        }
 
         // Break Reminder
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.breakReminderEnabled) as? Bool {
             breakReminderEnabled = stored
         }
+        if let stored = defaults.object(forKey: "showBlinkStatistics") as? Bool {
+            showBlinkStatistics = stored
+        }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.workInterval) as? Int {
             workInterval = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.customMinBreakDuration) as? Int {
+            customMinBreakDuration = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.customMaxBreakDuration) as? Int {
+            customMaxBreakDuration = stored
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.breakDuration) as? Int {
             breakDuration = stored
@@ -202,6 +255,12 @@ class PreferencesService: ObservableObject {
         // Color Temperature
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.colorTempEnabled) as? Bool {
             colorTempEnabled = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.colorTempAutoMode) as? Bool {
+            colorTempAutoMode = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.manualTemperature) as? Int {
+            manualTemperature = stored
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.dayTemperature) as? Int {
             dayTemperature = stored
@@ -284,6 +343,20 @@ class PreferencesService: ObservableObject {
             }
             .store(in: &cancellables)
 
+        $fadeCoverage
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.fadeCoverage)
+            }
+            .store(in: &cancellables)
+
+        $fadeOpacity
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.fadeOpacity)
+            }
+            .store(in: &cancellables)
+
         $earSensitivity
             .dropFirst()
             .sink { [weak self] newValue in
@@ -305,6 +378,20 @@ class PreferencesService: ObservableObject {
             }
             .store(in: &cancellables)
 
+        $customOpenEyeIconPath
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customOpenEyeIconPath)
+            }
+            .store(in: &cancellables)
+
+        $customClosedEyeIconPath
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customClosedEyeIconPath)
+            }
+            .store(in: &cancellables)
+
         // Break Reminder
         $breakReminderEnabled
             .dropFirst()
@@ -313,10 +400,31 @@ class PreferencesService: ObservableObject {
             }
             .store(in: &cancellables)
 
+        $showBlinkStatistics
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: "showBlinkStatistics")
+            }
+            .store(in: &cancellables)
+
         $workInterval
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.workInterval)
+            }
+            .store(in: &cancellables)
+
+        $customMinBreakDuration
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customMinBreakDuration)
+            }
+            .store(in: &cancellables)
+
+        $customMaxBreakDuration
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customMaxBreakDuration)
             }
             .store(in: &cancellables)
 
@@ -360,6 +468,20 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.colorTempEnabled)
+            }
+            .store(in: &cancellables)
+
+        $colorTempAutoMode
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.colorTempAutoMode)
+            }
+            .store(in: &cancellables)
+
+        $manualTemperature
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.manualTemperature)
             }
             .store(in: &cancellables)
 

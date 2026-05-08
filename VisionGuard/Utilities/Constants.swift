@@ -25,13 +25,23 @@ enum Constants {
 
     static let defaultFadeColor: NSColor = .black
 
+    // 渐变覆盖范围：边缘向内覆盖的比例（0.2 = 每边20%，中心60%不变色）
+    static let defaultFadeCoverage: Double = 0.2
+    static let minFadeCoverage: Double = 0.1
+    static let maxFadeCoverage: Double = 0.45
+
+    // 渐变最大不透明度（边缘最深处的透明度）
+    static let defaultFadeOpacity: Double = 0.6
+    static let minFadeOpacity: Double = 0.2
+    static let maxFadeOpacity: Double = 1.0
+
     // EAR (Eye Aspect Ratio) sensitivity constants
     static let defaultEARSensitivity: Double = 0.16 // medium sensitivity
     static let minEARSensitivity: Double = 0.1 // high sensitivity (lower threshold = more sensitive)
     static let maxEARSensitivity: Double = 0.22 // low sensitivity
 
     // 眨眼图标样式
-    static let defaultBlinkIconStyle: String = "eye" // eye, cat, runner
+    static let defaultBlinkIconStyle: String = "eye" // eye, cat, parrot
 
     // MARK: - Break Reminder (休息提醒 - 20-20-20规则)
     static let defaultBreakReminderEnabled: Bool = false
@@ -54,8 +64,10 @@ enum Constants {
 
     // MARK: - Color Temperature (色温调节)
     static let defaultColorTempEnabled: Bool = false
-    static let defaultDayTemperature: Int = 6500 // Kelvin
-    static let defaultNightTemperature: Int = 4000 // Kelvin
+    static let defaultColorTempAutoMode: Bool = false  // false = 手动模式, true = 自动模式
+    static let defaultManualTemperature: Int = 6500 // 手动模式下的色温
+    static let defaultDayTemperature: Int = 6500 // Kelvin (自动模式日间)
+    static let defaultNightTemperature: Int = 2700 // Kelvin (自动模式夜间)
     static let minTemperature: Int = 2700 // Warm
     static let maxTemperature: Int = 6500 // Cool/Normal
 
@@ -65,7 +77,7 @@ enum Constants {
     static let defaultSunsetMinute: Int = 30
 
     static let defaultUseAutoLocation: Bool = false
-    static let defaultTransitionDuration: Int = 60 // minutes
+    static let defaultTransitionDuration: Int = 120 // minutes (默认2小时过渡)
 
     // MARK: - Animation Constants
     static let fadeInDuration: Double = 1.0
@@ -86,6 +98,10 @@ enum Constants {
         static let earSensitivity = "earSensitivity"
         static let selectedCameraID = "selectedCameraID"
         static let blinkIconStyle = "blinkIconStyle"
+        static let customOpenEyeIconPath = "customOpenEyeIconPath"
+        static let customClosedEyeIconPath = "customClosedEyeIconPath"
+        static let fadeCoverage = "fadeCoverage"
+        static let fadeOpacity = "fadeOpacity"
 
         // Break Reminder
         static let breakReminderEnabled = "breakReminderEnabled"
@@ -95,9 +111,13 @@ enum Constants {
         static let breakReminderSubtitle = "breakReminderSubtitle"
         static let breakReminderImagePath = "breakReminderImagePath"
         static let timerStyle = "timerStyle"
+        static let customMinBreakDuration = "customMinBreakDuration"
+        static let customMaxBreakDuration = "customMaxBreakDuration"
 
         // Color Temperature
         static let colorTempEnabled = "colorTempEnabled"
+        static let colorTempAutoMode = "colorTempAutoMode"
+        static let manualTemperature = "manualTemperature"
         static let dayTemperature = "dayTemperature"
         static let nightTemperature = "nightTemperature"
         static let useAutoLocation = "useAutoLocation"

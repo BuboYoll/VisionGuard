@@ -213,7 +213,42 @@ class ColorTemperatureService: NSObject, ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Monitor preference changes
+        // Monitor auto/manual mode changes
+        preferencesService.$colorTempAutoMode
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isAutoMode in
+                guard let self = self else { return }
+
+                // 切换模式时，取消正在进行的过渡动画
+                self.cancelTransition()
+
+                if isAutoMode {
+                    // 切换到自动模式
+                    self.updateTemperatureIfNeeded()
+                } else {
+                    // 切换到手动模式，立即应用手动色温
+                    let manualTemp = self.preferencesService.manualTemperature
+                    self.currentTemperature = manualTemp
+                    self.applyTemperature(manualTemp)
+                }
+            }
+            .store(in: &cancellables)
+
+        // Monitor manual temperature changes
+        preferencesService.$manualTemperature
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newTemp in
+                guard let self = self else { return }
+                if self.isEnabled && !self.preferencesService.colorTempAutoMode {
+                    // 手动模式下即时应用
+                    self.setTemperature(newTemp, animated: false)
+                }
+            }
+            .store(in: &cancellables)
+
+        // Monitor preference changes (for auto mode)
         Publishers.CombineLatest4(
             preferencesService.$dayTemperature,
             preferencesService.$nightTemperature,
@@ -223,7 +258,10 @@ class ColorTemperatureService: NSObject, ObservableObject {
         .dropFirst()
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _, _, _, _ in
-            self?.updateTemperatureIfNeeded()
+            guard let self = self else { return }
+            if self.preferencesService.colorTempAutoMode {
+                self.updateTemperatureIfNeeded()
+            }
         }
         .store(in: &cancellables)
 
@@ -237,8 +275,9 @@ class ColorTemperatureService: NSObject, ObservableObject {
         .dropFirst()
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _, _, _, _ in
-            if self?.preferencesService.useAutoLocation == false {
-                self?.updateTemperatureIfNeeded()
+            guard let self = self else { return }
+            if self.preferencesService.colorTempAutoMode && !self.preferencesService.useAutoLocation {
+                self.updateTemperatureIfNeeded()
             }
         }
         .store(in: &cancellables)
@@ -386,26 +425,44 @@ class ColorTemperatureService: NSObject, ObservableObject {
         print("Gamma restored to default")
     }
 
+    /// 取消正在进行的过渡动画
+    func cancelTransition() {
+        transitionTimer?.invalidate()
+        transitionTimer = nil
+        isTransitioning = false
+        transitionProgress = 0
+        print("Transition cancelled")
+    }
+
     // MARK: - Private Methods
 
     private func updateTemperatureIfNeeded() {
         guard isEnabled else { return }
 
-        let targetTemperature = calculateTargetTemperature()
+        if preferencesService.colorTempAutoMode {
+            // 自动模式：根据时间计算目标色温
+            let targetTemperature = calculateTargetTemperature()
 
-        if targetTemperature != currentTemperature {
-            let transitionMinutes = preferencesService.transitionDuration
-            startTransition(to: targetTemperature, duration: TimeInterval(transitionMinutes * 60))
+            if targetTemperature != currentTemperature {
+                let transitionMinutes = preferencesService.transitionDuration
+                startTransition(to: targetTemperature, duration: TimeInterval(transitionMinutes * 60))
+            }
+        } else {
+            // 手动模式：直接应用用户设置的色温
+            let targetTemperature = preferencesService.manualTemperature
+            if targetTemperature != currentTemperature {
+                setTemperature(targetTemperature, animated: false)
+            }
         }
     }
 
     /// 根据当前时间计算目标色温
     ///
-    /// 算法说明：
-    /// 1. 日出后1小时内：从夜间色温过渡到日间色温
-    /// 2. 日间（日出后1小时 - 日落前1小时）：维持日间色温
-    /// 3. 日落前1小时 - 日落后1小时：从日间色温过渡到夜间色温
-    /// 4. 夜间：维持夜间色温
+    /// 算法说明（简化版）：
+    /// 1. 日出到日落：维持 6500K 日间色温
+    /// 2. 日落开始：从 6500K 过渡到 2700K（过渡时长可自定义，默认2小时）
+    /// 3. 过渡完成后到次日日出：维持 2700K 夜间色温
+    /// 4. 日出时：立即切换到 6500K（日出过渡较快）
     private func calculateTargetTemperature() -> Int {
         let now = Date()
         let calendar = Calendar.current
@@ -422,32 +479,34 @@ class ColorTemperatureService: NSObject, ObservableObject {
             sunset = preferencesService.sunsetTime
         }
 
+        // 使用用户偏好设置的日间/夜间色温
         let dayTemp = preferencesService.dayTemperature
         let nightTemp = preferencesService.nightTemperature
 
-        // Calculate transition periods
-        let transitionMinutes = Double(preferencesService.transitionDuration)
-        let sunriseTransitionEnd = calendar.date(byAdding: .minute, value: Int(transitionMinutes), to: sunrise) ?? sunrise
-        let sunsetTransitionStart = calendar.date(byAdding: .minute, value: -Int(transitionMinutes / 2), to: sunset) ?? sunset
-        let sunsetTransitionEnd = calendar.date(byAdding: .minute, value: Int(transitionMinutes / 2), to: sunset) ?? sunset
+        // Calculate transition period after sunset
+        let transitionMinutes = preferencesService.transitionDuration
+        let sunsetTransitionEnd = calendar.date(byAdding: .minute, value: transitionMinutes, to: sunset) ?? sunset
+
+        // 日出过渡较快（30分钟）
+        let sunriseTransitionEnd = calendar.date(byAdding: .minute, value: 30, to: sunrise) ?? sunrise
 
         // Determine which period we're in
         if now < sunrise {
-            // Before sunrise - night temperature
+            // Before sunrise - night temperature (2700K)
             return nightTemp
         } else if now < sunriseTransitionEnd {
-            // Sunrise transition - gradually increase to day temperature
+            // Sunrise transition - quickly increase to day temperature
             let progress = now.timeIntervalSince(sunrise) / sunriseTransitionEnd.timeIntervalSince(sunrise)
             return interpolateTemperature(from: nightTemp, to: dayTemp, progress: progress)
-        } else if now < sunsetTransitionStart {
-            // Daytime - day temperature
+        } else if now < sunset {
+            // Daytime (sunrise to sunset) - day temperature (6500K)
             return dayTemp
         } else if now < sunsetTransitionEnd {
             // Sunset transition - gradually decrease to night temperature
-            let progress = now.timeIntervalSince(sunsetTransitionStart) / sunsetTransitionEnd.timeIntervalSince(sunsetTransitionStart)
+            let progress = now.timeIntervalSince(sunset) / sunsetTransitionEnd.timeIntervalSince(sunset)
             return interpolateTemperature(from: dayTemp, to: nightTemp, progress: progress)
         } else {
-            // After sunset - night temperature
+            // After sunset transition complete - night temperature (2700K)
             return nightTemp
         }
     }

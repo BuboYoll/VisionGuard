@@ -36,13 +36,24 @@ class StatusBarController {
     private var isAnimating = false
     private var animationTimer: Timer?
 
+    // Parrot animation state
+    private var parrotOpenEyeDelayWorkItem: DispatchWorkItem?
+
     private func getClosedIcon(for style: String) -> NSImage {
         let symbolName: String
         switch style {
         case "cat":
             symbolName = "cat"
-        case "runner":
-            symbolName = "figure.stand"
+        case "parrot":
+            // Parrot uses bird symbol, we'll flip direction on blink
+            return createParrotIcon(open: false)
+        case "custom":
+            // 使用自定义图标
+            if let customIcon = createCustomIcon(open: false) {
+                return customIcon
+            }
+            // 如果自定义图标不存在，回退到默认
+            symbolName = "eye.slash"
         default:
             symbolName = "eye.slash"
         }
@@ -57,8 +68,16 @@ class StatusBarController {
         switch style {
         case "cat":
             symbolName = "cat.fill"
-        case "runner":
-            symbolName = "figure.run"
+        case "parrot":
+            // Parrot uses bird symbol
+            return createParrotIcon(open: true)
+        case "custom":
+            // 使用自定义图标
+            if let customIcon = createCustomIcon(open: true) {
+                return customIcon
+            }
+            // 如果自定义图标不存在，回退到默认
+            symbolName = "eye"
         default:
             symbolName = "eye"
         }
@@ -66,6 +85,119 @@ class StatusBarController {
         image.size = NSSize(width: 18, height: 18)
         image.isTemplate = true
         return image
+    }
+
+    private func createCustomIcon(open: Bool) -> NSImage? {
+        let iconPath = open ? preferencesService.customOpenEyeIconPath : preferencesService.customClosedEyeIconPath
+        guard let path = iconPath, let image = NSImage(contentsOfFile: path) else {
+            return nil
+        }
+
+        // 调整大小适合菜单栏 (约18-22像素高)
+        let targetHeight: CGFloat = 20
+        let aspectRatio = image.size.width / image.size.height
+        let targetWidth = targetHeight * aspectRatio
+
+        let newSize = NSSize(width: targetWidth, height: targetHeight)
+        let resizedImage = NSImage(size: newSize, flipped: false) { rect in
+            image.draw(in: rect,
+                      from: NSRect(origin: .zero, size: image.size),
+                      operation: .sourceOver,
+                      fraction: 1.0)
+            return true
+        }
+
+        // 自定义图标不使用 template 模式，保留原始颜色
+        resizedImage.isTemplate = false
+        return resizedImage
+    }
+
+    private func createParrotIcon(open: Bool) -> NSImage {
+        // 从 Assets 加载鹦鹉图片
+        let imageName = open ? "ParrotOpen" : "ParrotClosed"
+
+        if let image = NSImage(named: imageName),
+           let transparentImage = removeBackgroundColor(from: image) {
+            // 调整大小适合菜单栏 (约18-22像素高)
+            let targetHeight: CGFloat = 20
+            let aspectRatio = transparentImage.size.width / transparentImage.size.height
+            let targetWidth = targetHeight * aspectRatio
+
+            let newSize = NSSize(width: targetWidth, height: targetHeight)
+            let resizedImage = NSImage(size: newSize, flipped: false) { rect in
+                transparentImage.draw(in: rect,
+                          from: NSRect(origin: .zero, size: transparentImage.size),
+                          operation: .sourceOver,
+                          fraction: 1.0)
+                return true
+            }
+
+            resizedImage.isTemplate = false
+            return resizedImage
+        }
+
+        // 备用：如果图片未找到，使用 SF Symbol
+        let symbolName = open ? "bird.fill" : "bird"
+        let fallbackImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Parrot") ?? NSImage()
+        fallbackImage.size = NSSize(width: 18, height: 18)
+        fallbackImage.isTemplate = true
+        return fallbackImage
+    }
+
+    /// 移除图片中的浅蓝色背景，使其透明
+    private func removeBackgroundColor(from image: NSImage) -> NSImage? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return image
+        }
+
+        let width = cgImage.width
+        let height = cgImage.height
+
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return image
+        }
+
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        guard let data = context.data else { return image }
+
+        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+
+        // 移除浅蓝色背景 (RGB 约 135, 206, 235 或类似颜色)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let r = pixels[offset]
+                let g = pixels[offset + 1]
+                let b = pixels[offset + 2]
+
+                // 检测浅蓝色背景 (允许一定误差范围)
+                let isLightBlue = r > 100 && r < 180 &&
+                                  g > 180 && g < 230 &&
+                                  b > 200 && b < 255
+
+                // 也检测白色和接近白色
+                let isWhite = r > 240 && g > 240 && b > 240
+
+                if isLightBlue || isWhite {
+                    // 设置为透明
+                    pixels[offset + 3] = 0  // Alpha = 0
+                }
+            }
+        }
+
+        guard let newCGImage = context.makeImage() else { return image }
+
+        let newImage = NSImage(cgImage: newCGImage, size: NSSize(width: width, height: height))
+        return newImage
     }
 
     // Legacy properties for backward compatibility
@@ -188,9 +320,13 @@ class StatusBarController {
     }
 
     private func colorTempMenuTitle() -> String {
-        let status = preferencesService.colorTempEnabled ? "已启用" : "已禁用"
-        let temp = colorTemperatureService.currentTemperature
-        return "护眼色温: \(status) (\(temp)K)"
+        if preferencesService.colorTempEnabled {
+            let temp = colorTemperatureService.currentTemperature
+            let mode = preferencesService.colorTempAutoMode ? "自动" : "手动"
+            return "护眼色温: \(mode) (\(temp)K)"
+        } else {
+            return "护眼色温: 已禁用"
+        }
     }
 
     // MARK: - Preference Observers
@@ -246,6 +382,31 @@ class StatusBarController {
             }
             .store(in: &cancelBag)
 
+        // 监听自定义图标路径变化
+        preferencesService.$customOpenEyeIconPath
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                if self.preferencesService.blinkIconStyle == "custom" {
+                    if let button = self.statusItem.button {
+                        button.image = self.openEyeImage
+                    }
+                }
+            }
+            .store(in: &cancelBag)
+
+        preferencesService.$customClosedEyeIconPath
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                if self.preferencesService.blinkIconStyle == "custom" {
+                    if let button = self.statusItem.button {
+                        button.image = self.closedEyeImage
+                    }
+                }
+            }
+            .store(in: &cancelBag)
+
         // 监听休息提醒状态变化
         preferencesService.$breakReminderEnabled
             .removeDuplicates()
@@ -267,6 +428,16 @@ class StatusBarController {
 
         // 监听色温启用状态变化
         preferencesService.$colorTempEnabled
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                self.colorTempMenuItem?.title = self.colorTempMenuTitle()
+            }
+            .store(in: &cancelBag)
+
+        // 监听色温模式变化（手动/自动）
+        preferencesService.$colorTempAutoMode
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -377,6 +548,9 @@ class StatusBarController {
                 DispatchQueue.main.async {
                     self.eyeTrackingService = EyeTrackingService()
 
+                    // 设置 BreakReminderService 的 eyeTrackingService 引用，用于眨眼统计
+                    BreakReminderService.shared.eyeTrackingService = self.eyeTrackingService
+
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         self.eyeTrackingService?.startTracking()
                         self.setupEyeTrackingObservers()
@@ -413,10 +587,36 @@ class StatusBarController {
             .sink { [weak self] isOpen in
                 guard let self = self else { return }
 
-                if let button = self.statusItem.button,
-                   button.image != (isOpen ? self.openEyeImage : self.closedEyeImage) {
-                    button.image = isOpen ? self.openEyeImage : self.closedEyeImage
-                    print("Status bar icon updated to: \(isOpen ? "OPEN EYE" : "CLOSED EYE")")
+                // 更新状态栏图标
+                if isOpen {
+                    // 睁眼：取消之前的延迟任务
+                    self.parrotOpenEyeDelayWorkItem?.cancel()
+
+                    if self.preferencesService.blinkIconStyle == "parrot" {
+                        // 鹦鹉图标：延迟0.2秒后显示睁眼图标，让用户看到墨镜
+                        let workItem = DispatchWorkItem { [weak self] in
+                            guard let self = self else { return }
+                            if let button = self.statusItem.button {
+                                button.image = self.openEyeImage
+                                print("Status bar icon updated to: OPEN EYE (after delay)")
+                            }
+                        }
+                        self.parrotOpenEyeDelayWorkItem = workItem
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: workItem)
+                    } else {
+                        // 其他图标：立即更新
+                        if let button = self.statusItem.button {
+                            button.image = self.openEyeImage
+                            print("Status bar icon updated to: OPEN EYE")
+                        }
+                    }
+                } else {
+                    // 闭眼：立即显示闭眼图标（墨镜鹦鹉）
+                    self.parrotOpenEyeDelayWorkItem?.cancel()
+                    if let button = self.statusItem.button {
+                        button.image = self.closedEyeImage
+                        print("Status bar icon updated to: CLOSED EYE")
+                    }
                 }
 
                 if isOpen {

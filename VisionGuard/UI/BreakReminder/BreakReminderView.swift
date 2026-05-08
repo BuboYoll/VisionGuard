@@ -69,25 +69,26 @@ struct BreakReminderView: View {
                     .opacity(appeared ? 1 : 0)
                     .offset(y: appeared ? 0 : 10)
 
-                // Countdown timer - 根据样式显示
-                if preferencesService.timerStyle == "flipClock" {
-                    FlipClockTimerView(
-                        remainingSeconds: service.remainingBreakSeconds,
-                        totalSeconds: preferencesService.breakDuration
+                // 眨眼统计（如果启用）
+                if preferencesService.showBlinkStatistics && service.lastValidTrackingMinutes > 0 {
+                    BlinkStatisticsView(
+                        blinkCount: service.lastBlinkCount,
+                        blinksPerMinute: service.lastBlinksPerMinute,
+                        validMinutes: service.lastValidTrackingMinutes
                     )
-                    .scaleEffect(appeared ? 1 : 0.8)
                     .opacity(appeared ? 1 : 0)
-                } else {
-                    // 默认圆形进度条样式
-                    CircleTimerView(
-                        remainingSeconds: service.remainingBreakSeconds,
-                        progress: service.breakProgressPercentage,
-                        primaryColor: extractedColors.primary,
-                        secondaryColor: extractedColors.secondary
-                    )
-                    .scaleEffect(appeared ? 1 : 0.8)
-                    .opacity(appeared ? 1 : 0)
+                    .offset(y: appeared ? 0 : 10)
                 }
+
+                // Countdown timer
+                CircleTimerView(
+                    remainingSeconds: service.remainingBreakSeconds,
+                    progress: service.breakProgressPercentage,
+                    primaryColor: extractedColors.primary,
+                    secondaryColor: extractedColors.secondary
+                )
+                .scaleEffect(appeared ? 1 : 0.8)
+                .opacity(appeared ? 1 : 0)
 
                 Spacer()
                     .frame(height: 8)
@@ -296,177 +297,6 @@ struct CircleTimerView: View {
     }
 }
 
-// MARK: - Flip Clock Timer View
-
-struct FlipClockTimerView: View {
-    let remainingSeconds: Int
-    let totalSeconds: Int
-
-    @State private var animatingMinutes = false
-    @State private var animatingSeconds = false
-    @State private var previousMinutes = -1
-    @State private var previousSeconds = -1
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if totalSeconds >= 60 {
-                // Minutes
-                FlipDigitView(
-                    value: minutes,
-                    isAnimating: animatingMinutes
-                )
-
-                // Separator
-                Text(":")
-                    .font(.system(size: 48, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
-            }
-
-            // Seconds (tens)
-            FlipDigitView(
-                value: secondsTens,
-                isAnimating: animatingSeconds && (seconds % 10 == 9 || previousSeconds % 10 == 9)
-            )
-
-            // Seconds (ones)
-            FlipDigitView(
-                value: secondsOnes,
-                isAnimating: animatingSeconds
-            )
-        }
-        .onChange(of: remainingSeconds) { oldValue, newValue in
-            let oldMins = oldValue / 60
-            let newMins = newValue / 60
-            let oldSecs = oldValue % 60
-            let newSecs = newValue % 60
-
-            if oldMins != newMins {
-                previousMinutes = oldMins
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    animatingMinutes = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    animatingMinutes = false
-                }
-            }
-
-            if oldSecs != newSecs {
-                previousSeconds = oldSecs
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    animatingSeconds = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    animatingSeconds = false
-                }
-            }
-        }
-    }
-
-    private var minutes: Int {
-        remainingSeconds / 60
-    }
-
-    private var seconds: Int {
-        remainingSeconds % 60
-    }
-
-    private var secondsTens: Int {
-        seconds / 10
-    }
-
-    private var secondsOnes: Int {
-        seconds % 10
-    }
-}
-
-// MARK: - Flip Digit View
-
-struct FlipDigitView: View {
-    let value: Int
-    let isAnimating: Bool
-
-    private let digitWidth: CGFloat = 56
-    private let digitHeight: CGFloat = 80
-    private let halfHeight: CGFloat = 39
-    private let fontSize: CGFloat = 52
-
-    var body: some View {
-        ZStack {
-            // Card background shadow
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.black.opacity(0.3))
-                .frame(width: digitWidth, height: digitHeight)
-                .offset(y: 2)
-                .blur(radius: 4)
-
-            VStack(spacing: 2) {
-                // Top half card
-                topHalfCard
-
-                // Bottom half card
-                bottomHalfCard
-            }
-        }
-        .frame(width: digitWidth, height: digitHeight)
-    }
-
-    private var topHalfCard: some View {
-        ZStack {
-            // Background
-            UnevenRoundedRectangle(
-                topLeadingRadius: 8,
-                bottomLeadingRadius: 2,
-                bottomTrailingRadius: 2,
-                topTrailingRadius: 8
-            )
-            .fill(
-                LinearGradient(
-                    colors: [Color(white: 0.18), Color(white: 0.12)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-
-            // Digit - show only top half
-            Text("\(value)")
-                .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                .foregroundColor(.white)
-                .frame(width: digitWidth, height: digitHeight)
-                .offset(y: halfHeight / 2 + 1)
-        }
-        .frame(width: digitWidth, height: halfHeight)
-        .clipped()
-    }
-
-    private var bottomHalfCard: some View {
-        ZStack {
-            // Background
-            UnevenRoundedRectangle(
-                topLeadingRadius: 2,
-                bottomLeadingRadius: 8,
-                bottomTrailingRadius: 8,
-                topTrailingRadius: 2
-            )
-            .fill(
-                LinearGradient(
-                    colors: [Color(white: 0.10), Color(white: 0.08)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-
-            // Digit - show only bottom half
-            Text("\(value)")
-                .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                .foregroundColor(.white)
-                .frame(width: digitWidth, height: digitHeight)
-                .offset(y: -halfHeight / 2 - 1)
-        }
-        .frame(width: digitWidth, height: halfHeight)
-        .clipped()
-    }
-}
-
 // MARK: - Snooze Options View
 
 struct SnoozeOptionsView: View {
@@ -502,6 +332,58 @@ struct SnoozeOptionsView: View {
         }
         .padding(12)
         .frame(width: 160)
+    }
+}
+
+// MARK: - Blink Statistics View
+
+struct BlinkStatisticsView: View {
+    let blinkCount: Int
+    let blinksPerMinute: Double
+    let validMinutes: Double
+
+    var body: some View {
+        HStack(spacing: 16) {
+            // 眨眼次数
+            statItem(value: "\(blinkCount)", label: "次眨眼")
+
+            dot
+
+            // 每分钟眨眼次数
+            statItem(value: String(format: "%.1f", blinksPerMinute), label: "次/分钟")
+
+            dot
+
+            // 追踪时长
+            statItem(value: formatMinutes(validMinutes), label: "追踪")
+        }
+        .font(.system(size: 12, design: .rounded))
+        .foregroundColor(.white.opacity(0.7))
+    }
+
+    private func statItem(value: String, label: String) -> some View {
+        HStack(spacing: 3) {
+            Text(value)
+                .fontWeight(.medium)
+                .foregroundColor(.white.opacity(0.9))
+            Text(label)
+        }
+    }
+
+    private var dot: some View {
+        Circle()
+            .fill(Color.white.opacity(0.3))
+            .frame(width: 3, height: 3)
+    }
+
+    private func formatMinutes(_ minutes: Double) -> String {
+        if minutes >= 60 {
+            let hours = Int(minutes) / 60
+            let mins = Int(minutes) % 60
+            return "\(hours)h\(mins)m"
+        } else {
+            return "\(Int(minutes))m"
+        }
     }
 }
 

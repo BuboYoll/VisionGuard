@@ -76,6 +76,7 @@ struct SettingsView: View {
 
 class SettingsWindowController {
     private static var settingsWindow: NSWindow?
+    private static var savedMainMenu: NSMenu?
 
     static func show() {
         if let window = settingsWindow {
@@ -84,7 +85,9 @@ class SettingsWindowController {
             return
         }
 
-        // 1. 修改 styleMask，添加 .fullSizeContentView
+        // 保存原始菜单并设置设置窗口菜单
+        setupSettingsMenu()
+
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 700, height: 500),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -97,19 +100,10 @@ class SettingsWindowController {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 650, height: 450)
 
-        // 2. 关键设置：让标题栏透明，通过 toolbarStyle 统一风格
         window.titlebarAppearsTransparent = false
-        
-        // 这一步是为了让侧边栏背景能正确延伸到红绿灯按钮后面
-        // 并且让 SwiftUI 正确计算顶部安全距离
         window.toolbarStyle = .unified
-        
-        // 可选：如果你想要更现代的无标题栏风格（仅保留红绿灯），可以取消注释下面这行
-        // window.titleVisibility = .hidden
 
         let contentView = NSHostingView(rootView: SettingsView())
-        
-        // 3. 确保 contentView 能够利用全尺寸布局
         window.contentView = contentView
 
         NotificationCenter.default.addObserver(
@@ -118,12 +112,84 @@ class SettingsWindowController {
             queue: .main
         ) { _ in
             settingsWindow = nil
+            restoreMainMenu()
         }
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
         settingsWindow = window
+    }
+
+    private static func setupSettingsMenu() {
+        // 保存当前菜单
+        savedMainMenu = NSApp.mainMenu
+
+        // 创建设置窗口的菜单栏
+        let mainMenu = NSMenu()
+
+        // App 菜单
+        let appMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        appMenuItem.submenu = appMenu
+
+        appMenu.addItem(withTitle: "关于 VisionGuard", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "隐藏 VisionGuard", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+
+        let hideOthersItem = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthersItem)
+
+        appMenu.addItem(withTitle: "显示全部", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "退出 VisionGuard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        mainMenu.addItem(appMenuItem)
+
+        // 文件菜单
+        let fileMenu = NSMenu(title: "文件")
+        let fileMenuItem = NSMenuItem()
+        fileMenuItem.submenu = fileMenu
+
+        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        mainMenu.addItem(fileMenuItem)
+
+        // 编辑菜单
+        let editMenu = NSMenu(title: "编辑")
+        let editMenuItem = NSMenuItem()
+        editMenuItem.submenu = editMenu
+
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        mainMenu.addItem(editMenuItem)
+
+        // 窗口菜单
+        let windowMenu = NSMenu(title: "窗口")
+        let windowMenuItem = NSMenuItem()
+        windowMenuItem.submenu = windowMenu
+
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    private static func restoreMainMenu() {
+        if let savedMenu = savedMainMenu {
+            NSApp.mainMenu = savedMenu
+            savedMainMenu = nil
+        }
     }
 }
 

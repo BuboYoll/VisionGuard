@@ -20,6 +20,11 @@ class BreakReminderService: NSObject, ObservableObject {
     @Published var remainingBreakSeconds: Int = 0
     @Published var isPaused: Bool = false
 
+    // MARK: - Blink Statistics (上一个工作周期的眨眼统计)
+    @Published var lastBlinkCount: Int = 0
+    @Published var lastBlinksPerMinute: Double = 0
+    @Published var lastValidTrackingMinutes: Double = 0
+
     // MARK: - Private Properties
     private var workTimer: Timer?
     private var breakTimer: Timer?
@@ -32,6 +37,9 @@ class BreakReminderService: NSObject, ObservableObject {
     // Snooze tracking
     private var snoozeTimer: Timer?
     private var isSnoozing: Bool = false
+
+    // EyeTrackingService reference (set by StatusBarController)
+    weak var eyeTrackingService: EyeTrackingService?
 
     // MARK: - Computed Properties
     var workIntervalMinutes: Int {
@@ -165,6 +173,9 @@ class BreakReminderService: NSObject, ObservableObject {
         isSnoozing = false
         isPaused = false
 
+        // 重置眨眼统计数据，开始新的工作周期
+        eyeTrackingService?.resetBlinkStatistics()
+
         // Set remaining time
         remainingWorkSeconds = workIntervalMinutes * 60
 
@@ -213,6 +224,15 @@ class BreakReminderService: NSObject, ObservableObject {
 
         isBreakTime = true
         remainingBreakSeconds = breakDurationSeconds
+
+        // 获取并保存眨眼统计数据
+        if let trackingService = eyeTrackingService {
+            let stats = trackingService.getBlinkStatistics()
+            lastBlinkCount = stats.blinkCount
+            lastBlinksPerMinute = stats.blinksPerMinute
+            lastValidTrackingMinutes = stats.validMinutes
+            print("Blink statistics for this work period: \(stats.blinkCount) blinks, \(String(format: "%.1f", stats.blinksPerMinute)) blinks/min")
+        }
 
         print("Break time! Duration: \(breakDurationSeconds) seconds")
 

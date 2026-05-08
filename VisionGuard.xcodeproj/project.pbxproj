@@ -259,7 +259,7 @@
 				INFOPLIST_FILE = VisionGuard/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VisionGuard;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Detect blinking";
+				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 需要使用摄像头检测您的眨眼频率，以便在需要时提醒您眨眼";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
@@ -269,7 +269,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jingyuanFeng.VisionGuard;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.VisionGuard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -297,7 +297,7 @@
 				INFOPLIST_FILE = VisionGuard/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VisionGuard;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Detect blinking";
+				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 需要使用摄像头检测您的眨眼频率，以便在需要时提醒您眨眼";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
@@ -307,7 +307,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.jingyuanFeng.VisionGuard;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.VisionGuard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

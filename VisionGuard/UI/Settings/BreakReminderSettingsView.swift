@@ -15,106 +15,207 @@ struct BreakReminderSettingsView: View {
     @State private var showingCropView = false
     @State private var imageToCrop: NSImage? = nil
     @State private var showingPreview = false
+    @State private var showDurationLimitsSettings = false
 
     // 休息窗口的宽高比 (约 5:6)
     private let targetAspectRatio: CGFloat = 5.0 / 6.0
 
+    // 休息时长的绝对范围限制
+    private let absoluteMinDuration: Int = 10  // 最小10秒
+    private let absoluteMaxDuration: Int = 600 // 最大10分钟
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 // 说明文字
                 Text("遵循 20-20-20 规则：每工作一段时间后提醒您休息，看向远处让眼睛放松。")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
+                    .padding(.bottom, 4)
 
                 // 启用开关
                 Toggle("启用休息提醒", isOn: $preferencesService.breakReminderEnabled)
                     .toggleStyle(.switch)
+                    .font(.body)
 
                 // 工作间隔
                 GroupBox("工作间隔") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("每隔多长时间提醒休息")
-                                .font(.caption)
+                    HStack(spacing: 8) {
+                        Text("每隔多长时间提醒休息")
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+
+                        Spacer()
+
+                        HStack(spacing: 4) {
+                            NumberInputField(
+                                value: Binding(
+                                    get: { preferencesService.workInterval },
+                                    set: { preferencesService.workInterval = max(1, $0) }
+                                ),
+                                range: 1...999
+                            )
+                            Text("分钟")
+                                .font(.callout)
                                 .foregroundColor(.secondary)
-                            Spacer()
-                            Text("\(preferencesService.workInterval) 分钟")
-                                .font(.body)
-                                .monospacedDigit()
                         }
-                        Slider(
-                            value: Binding(
-                                get: { Double(preferencesService.workInterval) },
-                                set: { preferencesService.workInterval = Int($0) }
-                            ),
-                            in: Double(Constants.minWorkInterval)...Double(Constants.maxWorkInterval),
-                            step: 5
-                        )
                     }
-                    .padding(.vertical, 4)
+                    .padding(10)
                 }
 
                 // 休息时长
                 GroupBox("休息时长") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("每次休息的持续时间")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Text(formatDuration(preferencesService.breakDuration))
-                                .font(.body)
-                                .monospacedDigit()
-                        }
-                        Slider(
-                            value: Binding(
-                                get: { Double(preferencesService.breakDuration) },
-                                set: { preferencesService.breakDuration = Int($0) }
-                            ),
-                            in: Double(Constants.minBreakDuration)...Double(Constants.maxBreakDuration),
-                            step: 10
-                        )
-                        HStack {
-                            Text("30 秒")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Text("2 分钟")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                // 计时器样式
-                GroupBox("计时器样式") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("选择休息提醒时显示的计时器样式")
-                            .font(.caption)
+                    HStack(spacing: 8) {
+                        Text("每次休息的持续时间")
+                            .font(.callout)
                             .foregroundColor(.secondary)
 
-                        HStack(spacing: 16) {
-                            TimerStyleButton(
-                                title: "圆形进度",
-                                systemImage: "circle.dashed",
-                                isSelected: preferencesService.timerStyle == "circle",
-                                action: { preferencesService.timerStyle = "circle" }
-                            )
+                        Spacer()
 
-                            TimerStyleButton(
-                                title: "翻页时钟",
-                                systemImage: "clock.fill",
-                                isSelected: preferencesService.timerStyle == "flipClock",
-                                action: { preferencesService.timerStyle = "flipClock" }
+                        HStack(spacing: 4) {
+                            NumberInputField(
+                                value: Binding(
+                                    get: { preferencesService.breakDuration / 60 },
+                                    set: { newMinutes in
+                                        let currentSeconds = preferencesService.breakDuration % 60
+                                        preferencesService.breakDuration = max(0, newMinutes) * 60 + currentSeconds
+                                    }
+                                ),
+                                range: 0...999
                             )
+                            Text("分")
+                                .font(.callout)
+                                .foregroundColor(.secondary)
+
+                            NumberInputField(
+                                value: Binding(
+                                    get: { preferencesService.breakDuration % 60 },
+                                    set: { newSeconds in
+                                        let currentMinutes = preferencesService.breakDuration / 60
+                                        preferencesService.breakDuration = currentMinutes * 60 + newSeconds
+                                    }
+                                ),
+                                range: 0...59,
+                                snapToNearest: [0, 30]
+                            )
+                            Text("秒")
+                                .font(.callout)
+                                .foregroundColor(.secondary)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(10)
+                }
+
+                // 保留原有的自定义范围设置（折叠）
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("高级设置")
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+
+                        // 自定义范围设置
+                        DisclosureGroup("自定义时长范围", isExpanded: $showDurationLimitsSettings) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                // 最小时长
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("最小休息时长")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Text(formatDuration(preferencesService.customMinBreakDuration))
+                                            .font(.caption)
+                                            .fontWeight(.medium)
+                                            .monospacedDigit()
+                                    }
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(preferencesService.customMinBreakDuration) },
+                                            set: { newValue in
+                                                let intValue = Int(newValue)
+                                                // 确保最小值不超过最大值
+                                                if intValue < preferencesService.customMaxBreakDuration {
+                                                    preferencesService.customMinBreakDuration = intValue
+                                                    // 如果当前值小于新的最小值，调整当前值
+                                                    if preferencesService.breakDuration < intValue {
+                                                        preferencesService.breakDuration = intValue
+                                                    }
+                                                }
+                                            }
+                                        ),
+                                        in: Double(absoluteMinDuration)...Double(preferencesService.customMaxBreakDuration - 10),
+                                        step: 10
+                                    )
+                                }
+
+                                // 最大时长
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("最大休息时长")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Text(formatDuration(preferencesService.customMaxBreakDuration))
+                                            .font(.caption)
+                                            .fontWeight(.medium)
+                                            .monospacedDigit()
+                                    }
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(preferencesService.customMaxBreakDuration) },
+                                            set: { newValue in
+                                                let intValue = Int(newValue)
+                                                // 确保最大值不小于最小值
+                                                if intValue > preferencesService.customMinBreakDuration {
+                                                    preferencesService.customMaxBreakDuration = intValue
+                                                    // 如果当前值大于新的最大值，调整当前值
+                                                    if preferencesService.breakDuration > intValue {
+                                                        preferencesService.breakDuration = intValue
+                                                    }
+                                                }
+                                            }
+                                        ),
+                                        in: Double(preferencesService.customMinBreakDuration + 10)...Double(absoluteMaxDuration),
+                                        step: 10
+                                    )
+                                }
+
+                                // 重置按钮
+                                Button(action: {
+                                    preferencesService.customMinBreakDuration = Constants.minBreakDuration
+                                    preferencesService.customMaxBreakDuration = Constants.maxBreakDuration
+                                    // 确保当前值在新范围内
+                                    preferencesService.breakDuration = max(
+                                        Constants.minBreakDuration,
+                                        min(Constants.maxBreakDuration, preferencesService.breakDuration)
+                                    )
+                                }) {
+                                    Label("恢复默认范围 (30秒 - 2分钟)", systemImage: "arrow.counterclockwise")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.link)
+                            }
+                            .padding(.top, 8)
+                        }
+                        .font(.callout)
+                    }
+                    .padding(10)
+                }
+
+                // 眨眼统计
+                GroupBox("眨眼统计") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("在休息时显示眨眼频率统计", isOn: $preferencesService.showBlinkStatistics)
+                            .toggleStyle(.switch)
+                        Text("记录工作期间的眨眼次数和频率，帮助您了解用眼习惯。需要启用眨眼提醒功能才能统计。")
+                            .font(.callout)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(10)
                 }
 
                 Divider()
+                    .padding(.vertical, 4)
 
                 // 自定义内容标题
                 Text("自定义提醒内容")
@@ -124,16 +225,18 @@ struct BreakReminderSettingsView: View {
                 GroupBox("标题") {
                     TextField("休息时显示的标题", text: $preferencesService.breakReminderTitle)
                         .textFieldStyle(.roundedBorder)
+                        .padding(6)
                 }
 
                 GroupBox("副标题") {
                     TextField("休息时显示的副标题", text: $preferencesService.breakReminderSubtitle)
                         .textFieldStyle(.roundedBorder)
+                        .padding(6)
                 }
 
                 // 自定义背景图片
                 GroupBox("自定义背景图片") {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 14) {
                         // 图片预览区域（支持拖拽）
                         ImageDropView(
                             imagePath: $preferencesService.breakReminderImagePath,
@@ -144,7 +247,7 @@ struct BreakReminderSettingsView: View {
                             }
                         )
 
-                        HStack(spacing: 12) {
+                        HStack(spacing: 14) {
                             Button("选择图片...") {
                                 showingImagePicker = true
                             }
@@ -164,15 +267,15 @@ struct BreakReminderSettingsView: View {
                         }
 
                         Text("图片将作为休息提醒的背景，选择后可裁剪适合的区域")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundColor(.secondary)
                     }
-                    .padding(.vertical, 4)
+                    .padding(10)
                 }
 
                 Spacer()
             }
-            .padding()
+            .padding(20)
         }
         .fileImporter(
             isPresented: $showingImagePicker,
@@ -272,35 +375,67 @@ struct BreakReminderSettingsView: View {
     }
 }
 
-// MARK: - Timer Style Button
+// MARK: - Number Input Field
 
-struct TimerStyleButton: View {
-    let title: String
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
+struct NumberInputField: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var snapToNearest: [Int]? = nil  // 可选：失焦时吸附到最近的值
+
+    @State private var textValue: String = ""
+    @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 24))
-                    .foregroundColor(isSelected ? .accentColor : .secondary)
-
-                Text(title)
-                    .font(.caption)
-                    .fontWeight(isSelected ? .semibold : .regular)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(isSelected ? Color.accentColor.opacity(0.1) : Color.gray.opacity(0.05))
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+        TextField("", text: $textValue)
+            .focused($isFocused)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .multilineTextAlignment(.center)
+            .frame(width: 32, height: 22)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(NSColor.controlBackgroundColor).opacity(0.6))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
+                    )
             )
+            .foregroundColor(.primary)
+            .onAppear {
+                textValue = "\(value)"
+            }
+            .onChange(of: value) { _, newValue in
+                if !isFocused {
+                    textValue = "\(newValue)"
+                }
+            }
+            .onSubmit {
+                commitValue()
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused {
+                    commitValue()
+                }
+            }
+    }
+
+    private func commitValue() {
+        guard let intValue = Int(textValue) else {
+            textValue = "\(value)"
+            return
         }
-        .buttonStyle(.plain)
+
+        var finalValue = max(range.lowerBound, min(range.upperBound, intValue))
+
+        // 如果指定了 snapToNearest，则吸附到最近的值
+        if let snapValues = snapToNearest, !snapValues.isEmpty {
+            finalValue = snapValues.min(by: { abs($0 - finalValue) < abs($1 - finalValue) }) ?? finalValue
+        }
+
+        value = finalValue
+        textValue = "\(finalValue)"
     }
 }
 
@@ -547,33 +682,45 @@ struct ImageCropView: View {
             return
         }
 
-        // 将裁剪框坐标转换为原始图片坐标
-        let scaleX = imageSize.width / displayedImageRect.width
-        let scaleY = imageSize.height / displayedImageRect.height
-
-        let sourceX = (cropRect.minX - displayedImageRect.minX) * scaleX
-        let sourceY = (cropRect.minY - displayedImageRect.minY) * scaleY
-        let sourceWidth = cropRect.width * scaleX
-        let sourceHeight = cropRect.height * scaleY
-
-        let sourceRect = CGRect(x: sourceX, y: sourceY, width: sourceWidth, height: sourceHeight)
-
         // 创建裁剪后的图片
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             onCrop(image)
             return
         }
 
-        // 注意：CGImage 的 Y 轴方向与 NSImage 相反
-        let flippedY = imageSize.height - sourceY - sourceHeight
+        // 使用 CGImage 的实际像素尺寸（Retina 屏幕上可能是 NSImage 逻辑尺寸的 2 倍）
+        let cgImageWidth = CGFloat(cgImage.width)
+        let cgImageHeight = CGFloat(cgImage.height)
+
+        // 将裁剪框坐标转换为 CGImage 的像素坐标
+        let scaleX = cgImageWidth / displayedImageRect.width
+        let scaleY = cgImageHeight / displayedImageRect.height
+
+        let sourceX = (cropRect.minX - displayedImageRect.minX) * scaleX
+        let sourceY = (cropRect.minY - displayedImageRect.minY) * scaleY
+        let sourceWidth = cropRect.width * scaleX
+        let sourceHeight = cropRect.height * scaleY
+
+        // 注意：CGImage 的 Y 轴方向与显示坐标相反
+        let flippedY = cgImageHeight - sourceY - sourceHeight
         let flippedRect = CGRect(x: sourceX, y: flippedY, width: sourceWidth, height: sourceHeight)
 
-        guard let croppedCGImage = cgImage.cropping(to: flippedRect) else {
+        // 确保裁剪区域在有效范围内
+        let clampedRect = CGRect(
+            x: max(0, flippedRect.minX),
+            y: max(0, flippedRect.minY),
+            width: min(flippedRect.width, cgImageWidth - max(0, flippedRect.minX)),
+            height: min(flippedRect.height, cgImageHeight - max(0, flippedRect.minY))
+        )
+
+        guard clampedRect.width > 0, clampedRect.height > 0,
+              let croppedCGImage = cgImage.cropping(to: clampedRect) else {
             onCrop(image)
             return
         }
 
-        let croppedImage = NSImage(cgImage: croppedCGImage, size: NSSize(width: sourceWidth, height: sourceHeight))
+        // 使用裁剪后的像素尺寸创建 NSImage
+        let croppedImage = NSImage(cgImage: croppedCGImage, size: NSSize(width: croppedCGImage.width, height: croppedCGImage.height))
         onCrop(croppedImage)
     }
 }
@@ -786,9 +933,18 @@ struct BreakReminderPreviewView: View {
 
     @State private var remainingSeconds: Int = 20
     @State private var timer: Timer?
+    @State private var extractedColors: (primary: Color, secondary: Color) = (.white, .white.opacity(0.7))
+
+    // 预览窗口尺寸与实际休息窗口一致 (宽:高 = 1:1.2 = 5:6)
+    private let previewWidth: CGFloat = 400
+    private var previewHeight: CGFloat { previewWidth * 1.2 }
 
     private var previewDuration: Int {
         min(preferencesService.breakDuration, 60) // 预览最多60秒
+    }
+
+    private var progress: Double {
+        Double(remainingSeconds) / Double(previewDuration)
     }
 
     var body: some View {
@@ -811,13 +967,15 @@ struct BreakReminderPreviewView: View {
 
             Divider()
 
-            // 预览内容
+            // 预览内容 - 与实际休息窗口一致
             ZStack {
                 // 背景层
                 if let image = customImage {
                     Image(nsImage: image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
+                        .frame(width: previewWidth, height: previewHeight)
+                        .clipped()
                         .overlay(Color.black.opacity(0.5))
                 } else {
                     LinearGradient(
@@ -836,6 +994,7 @@ struct BreakReminderPreviewView: View {
                         Image(systemName: "eye")
                             .font(.system(size: 50))
                             .foregroundColor(.white)
+                            .symbolEffect(.pulse, options: .repeating)
                     } else {
                         Spacer()
                             .frame(height: 20)
@@ -851,29 +1010,13 @@ struct BreakReminderPreviewView: View {
                         .font(.system(size: 14))
                         .foregroundColor(.white.opacity(0.7))
 
-                    // 倒计时（根据样式显示）
-                    if preferencesService.timerStyle == "flipClock" {
-                        PreviewFlipClockView(remainingSeconds: remainingSeconds, totalSeconds: previewDuration)
-                    } else {
-                        ZStack {
-                            Circle()
-                                .stroke(Color.white.opacity(0.15), lineWidth: 6)
-                                .frame(width: 140, height: 140)
-
-                            Circle()
-                                .trim(from: 0, to: CGFloat(remainingSeconds) / CGFloat(previewDuration))
-                                .stroke(
-                                    Color.white,
-                                    style: StrokeStyle(lineWidth: 6, lineCap: .round)
-                                )
-                                .frame(width: 140, height: 140)
-                                .rotationEffect(.degrees(-90))
-
-                            Text(formatTime(remainingSeconds))
-                                .font(.system(size: 36, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white)
-                        }
-                    }
+                    // 倒计时 - 使用与实际视图相同的 CircleTimerView
+                    CircleTimerView(
+                        remainingSeconds: remainingSeconds,
+                        progress: progress,
+                        primaryColor: extractedColors.primary,
+                        secondaryColor: extractedColors.secondary
+                    )
 
                     Spacer()
                         .frame(height: 8)
@@ -905,11 +1048,13 @@ struct BreakReminderPreviewView: View {
                 .padding(.vertical, 30)
                 .padding(.horizontal, 20)
             }
+            .frame(width: previewWidth, height: previewHeight)
             .clipped()
         }
-        .frame(width: 400, height: 520)
+        .frame(width: previewWidth, height: previewHeight + 60) // 加上标题栏高度
         .onAppear {
             startTimer()
+            extractColorsFromImage()
         }
         .onDisappear {
             timer?.invalidate()
@@ -927,113 +1072,74 @@ struct BreakReminderPreviewView: View {
         }
     }
 
-    private func formatTime(_ seconds: Int) -> String {
-        let minutes = seconds / 60
-        let secs = seconds % 60
-        if minutes > 0 {
-            return String(format: "%d:%02d", minutes, secs)
-        } else {
-            return "\(secs)"
+    private func extractColorsFromImage() {
+        guard let image = customImage else {
+            extractedColors = (.white, .white.opacity(0.7))
+            return
         }
+        extractedColors = extractDominantColors(from: image)
     }
-}
 
-// MARK: - Preview Flip Clock View (简化版翻页时钟)
-
-struct PreviewFlipClockView: View {
-    let remainingSeconds: Int
-    let totalSeconds: Int
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if totalSeconds >= 60 {
-                // Minutes
-                PreviewFlipDigitView(value: remainingSeconds / 60)
-
-                Text(":")
-                    .font(.system(size: 48, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
-            }
-
-            // Seconds tens
-            PreviewFlipDigitView(value: (remainingSeconds % 60) / 10)
-
-            // Seconds ones
-            PreviewFlipDigitView(value: remainingSeconds % 10)
+    private func extractDominantColors(from image: NSImage) -> (primary: Color, secondary: Color) {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return (.white, .white.opacity(0.7))
         }
-    }
-}
 
-struct PreviewFlipDigitView: View {
-    let value: Int
+        let width = min(cgImage.width, 50)
+        let height = min(cgImage.height, 50)
 
-    private let digitWidth: CGFloat = 56
-    private let digitHeight: CGFloat = 80
-    private let halfHeight: CGFloat = 39
-    private let fontSize: CGFloat = 52
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return (.white, .white.opacity(0.7))
+        }
 
-    var body: some View {
-        ZStack {
-            // Shadow
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.black.opacity(0.3))
-                .frame(width: digitWidth, height: digitHeight)
-                .offset(y: 2)
-                .blur(radius: 4)
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-            VStack(spacing: 2) {
-                // Top half
-                ZStack {
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 8,
-                        bottomLeadingRadius: 2,
-                        bottomTrailingRadius: 2,
-                        topTrailingRadius: 8
-                    )
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(white: 0.18), Color(white: 0.12)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+        guard let data = context.data else {
+            return (.white, .white.opacity(0.7))
+        }
 
-                    Text("\(value)")
-                        .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .frame(width: digitWidth, height: digitHeight)
-                        .offset(y: halfHeight / 2 + 1)
+        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+
+        var brightColors: [(r: Double, g: Double, b: Double, brightness: Double)] = []
+
+        for y in stride(from: 0, to: height, by: 2) {
+            for x in stride(from: 0, to: width, by: 2) {
+                let offset = (y * width + x) * 4
+                let r = Double(pixels[offset]) / 255.0
+                let g = Double(pixels[offset + 1]) / 255.0
+                let b = Double(pixels[offset + 2]) / 255.0
+
+                let brightness = (r + g + b) / 3.0
+                let saturation = max(r, g, b) - min(r, g, b)
+
+                if brightness > 0.4 && saturation > 0.1 {
+                    brightColors.append((r, g, b, brightness))
                 }
-                .frame(width: digitWidth, height: halfHeight)
-                .clipped()
-
-                // Bottom half
-                ZStack {
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 2,
-                        bottomLeadingRadius: 8,
-                        bottomTrailingRadius: 8,
-                        topTrailingRadius: 2
-                    )
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(white: 0.10), Color(white: 0.08)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                    Text("\(value)")
-                        .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
-                        .frame(width: digitWidth, height: digitHeight)
-                        .offset(y: -halfHeight / 2 - 1)
-                }
-                .frame(width: digitWidth, height: halfHeight)
-                .clipped()
             }
         }
-        .frame(width: digitWidth, height: digitHeight)
+
+        if brightColors.isEmpty {
+            return (.white, .white.opacity(0.7))
+        }
+
+        brightColors.sort { $0.brightness > $1.brightness }
+        let topColors = Array(brightColors.prefix(10))
+
+        if let primary = topColors.first {
+            let primaryColor = Color(red: primary.r, green: primary.g, blue: primary.b)
+            let secondaryColor = Color(red: primary.r, green: primary.g, blue: primary.b).opacity(0.7)
+            return (primaryColor, secondaryColor)
+        }
+
+        return (.white, .white.opacity(0.7))
     }
 }
 

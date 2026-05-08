@@ -1,0 +1,46 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode user-specific
+xcuserdata/
+*.xcuserstate
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+# Build artifacts
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+Package.resolved
+.swiftpm/
+
+# CocoaPods / Carthage (just in case)
+Pods/
+Carthage/Build/
+
+# Editor
+*.swp
+*.swo
+*~
+
+# Claude Code local
+.claude/settings.local.json
+.claude/agent-memory/
+
+# Distribution binaries (use GitHub Releases instead)
+*.dmg
+*.zip
+*.app

@@ -15,6 +15,7 @@ class FadeService: ObservableObject {
 
     @Published var isFaded: Bool = false
     private var fadeWindows: [NSWindow] = []
+    private let fadeViewModel = FadeViewModel()
     private var preferencesService = PreferencesService.shared
     private var cancellables = Set<AnyCancellable>()
     private var screenChangeDebounceTimer: Timer?
@@ -59,15 +60,18 @@ class FadeService: ObservableObject {
             object: nil
         )
 
-        // Listen for color changes
-        preferencesService.$fadeColor
-            .dropFirst()
-            .sink { [weak self] newColor in
-                if self?.isFaded == true {
-                    self?.updateFadeColor(newColor)
-                }
-            }
-            .store(in: &cancellables)
+        // 当颜色、覆盖范围或透明度变化时，实时更新已显示的渐变
+        Publishers.CombineLatest3(
+            preferencesService.$fadeColor,
+            preferencesService.$fadeCoverage,
+            preferencesService.$fadeOpacity
+        )
+        .dropFirst()
+        .sink { [weak self] _, _, _ in
+            guard let self, self.isFaded else { return }
+            self.updateFadeAppearance()
+        }
+        .store(in: &cancellables)
     }
 
     deinit {
@@ -115,112 +119,102 @@ class FadeService: ObservableObject {
     private func createFadeWindowForMainScreen() {
         guard let mainScreen = NSScreen.screens.first else { return }
 
-        let window = NSWindow(
+        // Use NSPanel + .nonactivatingPanel so the overlay can render above
+        // fullscreen apps without stealing focus.
+        let panel = NSPanel(
             contentRect: mainScreen.frame,
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false,
             screen: mainScreen
         )
 
-        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
+        // .screenSaver is the highest commonly-safe level that also draws above
+        // fullscreen apps; combined with .canJoinAllSpaces + .fullScreenAuxiliary
+        // this makes the fade visible on every Space, including fullscreen ones.
+        panel.level = .screenSaver
+        panel.collectionBehavior = [
+            .canJoinAllSpaces,
+            .stationary,
+            .fullScreenAuxiliary,
+            .ignoresCycle
+        ]
+        panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.hidesOnDeactivate = false
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
 
-        let fadeView = FadeView(opacity: .constant(0.0), color: preferencesService.fadeColor)
-        window.contentView = NSHostingView(rootView: fadeView)
+        let fadeView = FadeView(viewModel: fadeViewModel)
+        panel.contentView = NSHostingView(rootView: fadeView)
 
-        fadeWindows.append(window)
+        fadeWindows.append(panel)
     }
 
     func applyFade(immediately: Bool = false) {
         isFaded = true
 
-        let fadeColor = preferencesService.fadeColor
         let fadeDuration = immediately ? 0.1 : preferencesService.fadeSpeed
 
         ensureFadeWindowsAreProperlyPositioned()
 
+        // 同步 viewModel 外观参数
+        fadeViewModel.color = preferencesService.fadeColor
+        fadeViewModel.coverage = preferencesService.fadeCoverage
+        fadeViewModel.maxOpacity = preferencesService.fadeOpacity
+
         fadeWindows.forEach { window in
             if !window.isVisible {
-                window.orderFront(nil)
+                window.orderFrontRegardless()
             }
+            window.level = .screenSaver
+        }
 
-            window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
-
-            if let hostingView = window.contentView as? NSHostingView<FadeView> {
-                let newView = FadeView(
-                    opacity: .constant(1.0),
-                    color: fadeColor,
-                    animationDuration: fadeDuration
-                )
-                hostingView.rootView = newView
-            }
+        // windowOpacity 立即设为 1（覆盖层可见）
+        fadeViewModel.windowOpacity = 1.0
+        // 重置 progress，然后用 SwiftUI 动画驱动到 1.0
+        fadeViewModel.progress = 0
+        withAnimation(.easeInOut(duration: fadeDuration)) {
+            fadeViewModel.progress = 1.0
         }
 
         startFadeTimeoutTimer()
 
-        print("Applying fade with color \(fadeColor) and duration \(fadeDuration)")
+        print("Applying fade with duration \(fadeDuration)")
     }
 
     func removeFade() {
         isFaded = false
-
         cancelFadeTimeoutTimer()
 
-        fadeWindows.forEach { window in
-            if let hostingView = window.contentView as? NSHostingView<FadeView> {
-                let newView = FadeView(
-                    opacity: .constant(0.0),
-                    color: preferencesService.fadeColor,
-                    animationDuration: Constants.fadeOutDuration,
-                    onAnimationComplete: { [weak self, weak window] in
-                        guard let self = self, !self.isFaded, let window = window else { return }
+        // 快速淡出：直接设置 windowOpacity = 0，SwiftUI .animation 处理淡出
+        fadeViewModel.windowOpacity = 0
 
-                        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.normalWindow)) - 1)
-
-                        if window.isVisible {
-                            window.orderOut(nil)
-                            print("Fade window hidden after animation completed")
-                        }
-                    }
-                )
-                hostingView.rootView = newView
-            } else {
-                print("Warning: Could not access FadeView - forcing window to hide")
-                window.alphaValue = 0
-                window.orderOut(nil)
+        // 淡出完成后隐藏窗口并重置 progress
+        let fadeOutDelay = Constants.fadeOutDuration + 0.05
+        DispatchQueue.main.asyncAfter(deadline: .now() + fadeOutDelay) { [weak self] in
+            guard let self, !self.isFaded else { return }
+            self.fadeViewModel.progress = 0
+            self.fadeWindows.forEach { window in
+                window.level = NSWindow.Level(Int(CGWindowLevelForKey(.normalWindow)) - 1)
+                if window.isVisible {
+                    window.orderOut(nil)
+                }
             }
+            print("Fade window hidden after fade-out")
         }
 
         print("Removing fade with duration \(Constants.fadeOutDuration)")
     }
 
-    func updateFadeColor(_ color: NSColor, animated: Bool = true) {
-        fadeWindows.forEach { window in
-            if let hostingView = window.contentView as? NSHostingView<FadeView> {
-                let currentOpacity = hostingView.rootView.opacity
-
-                let animationDuration: Double
-                if animated {
-                    animationDuration = isFaded ? 0.2 : 0.0
-                } else {
-                    animationDuration = 0.0
-                }
-
-                let newView = FadeView(
-                    opacity: .constant(currentOpacity),
-                    color: color,
-                    animationDuration: animationDuration
-                )
-                hostingView.rootView = newView
-            }
-        }
-
-        print("Updated fade color to \(color), animated: \(animated)")
+    /// 实时更新渐变外观（颜色、覆盖范围、透明度）
+    private func updateFadeAppearance() {
+        fadeViewModel.color = preferencesService.fadeColor
+        fadeViewModel.coverage = preferencesService.fadeCoverage
+        fadeViewModel.maxOpacity = preferencesService.fadeOpacity
     }
 
     @objc private func handleSystemWake() {
@@ -239,9 +233,9 @@ class FadeService: ObservableObject {
 
             if self.isFaded {
                 self.fadeWindows.forEach { window in
-                    window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
+                    window.level = .screenSaver
                     if !window.isVisible {
-                        window.orderFront(nil)
+                        window.orderFrontRegardless()
                     }
                 }
             }
@@ -273,9 +267,9 @@ class FadeService: ObservableObject {
             }
 
             if isFaded {
-                window.level = NSWindow.Level(Int(CGWindowLevelForKey(.maximumWindow)))
+                window.level = .screenSaver
                 if !window.isVisible {
-                    window.orderFront(nil)
+                    window.orderFrontRegardless()
                 }
             }
         }
@@ -312,25 +306,128 @@ class FadeService: ObservableObject {
     }
 }
 
+// MARK: - FadeViewModel
+// 使用 ObservableObject 作为共享状态，FadeService 直接修改属性，
+// SwiftUI 检测到 @Published 变化后自动触发动画。
+
+class FadeViewModel: ObservableObject {
+    @Published var progress: Double = 0
+    @Published var windowOpacity: Double = 0
+    @Published var color: NSColor = Constants.defaultFadeColor
+    @Published var coverage: Double = Constants.defaultFadeCoverage
+    @Published var maxOpacity: Double = Constants.defaultFadeOpacity
+}
+
 // MARK: - FadeView
+// 用一张全屏纯色层 + alpha 蒙版 (4 条 LinearGradient 用 .lighten 合成) 做 vignette。
+// 与之前 ZStack 4 条彩色渐变的关键区别：
+//   1. 合成发生在 alpha 通道上，corner 处相邻两条渐变取 max(α₁, α₂)，
+//      而不是 sourceOver 时的 (α₁ + α₂·(1-α₁))，因此消除了 corner 的"X"形带状伪影。
+//   2. 整体由 GPU 一次性渲染（compositingGroup + luminanceToAlpha），无 banding。
+//   3. 仍是矩形 vignette，长宽比匹配屏幕，视觉上和原来一致。
+//
+// 参考 BlinkMore 的 FadeService.swift —— BlinkMore 用单层纯色 + 整体 opacity 动画，
+// 没有形状层的合成问题；这里我们保留边缘 vignette 的"提示感"，但合成方式贴近其简洁性。
 
 struct FadeView: View {
-    @Binding var opacity: Double
-    var color: NSColor
-    var animationDuration: Double = 1.0
-    var onAnimationComplete: (() -> Void)? = nil
+    @ObservedObject var viewModel: FadeViewModel
 
     var body: some View {
-        Color(color)
-            .opacity(opacity)
-            .edgesIgnoringSafeArea(.all)
-            .animation(.easeInOut(duration: animationDuration), value: opacity)
-            .onChange(of: opacity) { oldValue, newValue in
-                if let completion = onAnimationComplete {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration + 0.05) {
-                        completion()
+        FadeGradientView(
+            progress: viewModel.progress,
+            color: viewModel.color,
+            coverage: viewModel.coverage,
+            maxOpacity: viewModel.maxOpacity
+        )
+        .edgesIgnoringSafeArea(.all)
+        .allowsHitTesting(false)
+        .opacity(viewModel.windowOpacity)
+        .animation(.easeOut(duration: Constants.fadeOutDuration), value: viewModel.windowOpacity)
+    }
+}
+
+// 单独的 View，方便 SwiftUI 通过 animatableData 平滑插值 progress。
+struct FadeGradientView: View, Animatable {
+    var progress: Double
+    var color: NSColor
+    var coverage: Double
+    var maxOpacity: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let tint = Color(color).opacity(maxOpacity * progress)
+
+        return GeometryReader { geo in
+            // 边缘渐变带的厚度，随 progress 由内向外推进
+            let bandH = geo.size.height * coverage * progress
+            let bandW = geo.size.width * coverage * progress
+
+            // 纯色全屏层，可见性由灰度蒙版的 luminance 决定
+            tint
+                .mask(
+                    // 每层都是不透明的 white→black 灰度图（alpha 都是 1，
+                    // 信息编码在 RGB 上）。blendMode(.lighten) 取每个通道的 max，
+                    // 因此 corner 处两条渐变取 max(白度) 而不是 sourceOver 的
+                    // (α₁ + α₂·(1-α₁)) —— 彻底消除"X"形 corner 过亮带。
+                    // 最后用 .luminanceToAlpha() 把灰度转为 alpha。
+                    ZStack {
+                        Color.black
+
+                        // 上边
+                        VStack(spacing: 0) {
+                            LinearGradient(
+                                colors: [.white, .black],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: bandH)
+                            Color.black
+                        }
+                        .blendMode(.lighten)
+
+                        // 下边
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .white],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: bandH)
+                        }
+                        .blendMode(.lighten)
+
+                        // 左边
+                        HStack(spacing: 0) {
+                            LinearGradient(
+                                colors: [.white, .black],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: bandW)
+                            Color.black
+                        }
+                        .blendMode(.lighten)
+
+                        // 右边
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .white],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: bandW)
+                        }
+                        .blendMode(.lighten)
                     }
-                }
-            }
+                    .compositingGroup()
+                    .luminanceToAlpha()
+                )
+        }
     }
 }
