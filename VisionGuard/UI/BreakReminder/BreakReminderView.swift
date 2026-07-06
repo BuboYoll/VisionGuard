@@ -7,8 +7,8 @@
 //  极简学术风计时器：白色半透明磨砂玻璃面板 + 科研图表经典蓝
 //  (matplotlib #1F77B4) + Georgia 衬线数字时钟(旧式数字，复古但克制)。
 //  纯键盘交互（无按钮）：
-//    Q            跳过本次休息
-//    L + 数字 + ⏎  N 分钟后再次提醒（esc 取消输入）
+//    Q           跳过本次休息
+//    {数字}J      vim 风格计数：如 5J = 5 分钟后再提醒（esc 清除计数）
 //  按键监听在 BreakReminderService 中实现（NSEvent local monitor），
 //  本视图只负责展示，包括稍后提醒的输入回显。
 //
@@ -74,13 +74,13 @@ struct BreakReminderView: View {
                 .frame(height: 1)
                 .padding(.horizontal, 10)
 
-            // 键盘提示 / 稍后提醒输入回显
-            if let input = service.snoozeInput {
-                Text("稍后提醒: \(input.isEmpty ? "_" : input) 分钟    ⏎ 确认 · ESC 取消")
+            // 键盘提示 / vim 计数前缀回显
+            if let input = service.snoozeInput, !input.isEmpty {
+                Text("\(input)j → \(input) 分钟后再提醒 · ESC 取消")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(sciBlue)
             } else {
-                Text("[Q] 跳过    [L]+分钟+[⏎] 稍后提醒")
+                Text("[Q] 跳过    [数字]+[J] 稍后提醒 · 如 5J = 5分钟")
                     .font(.system(size: 11))
                     .foregroundColor(.black.opacity(0.35))
             }

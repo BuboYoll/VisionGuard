@@ -25,7 +25,7 @@ class BreakReminderService: NSObject, ObservableObject {
     @Published var lastBlinksPerMinute: Double = 0
     @Published var lastValidTrackingMinutes: Double = 0
 
-    /// 稍后提醒的键盘输入缓冲：nil = 未在输入；"" 或数字串 = 按过 L 正在输入分钟数。
+    /// 稍后提醒的键盘输入缓冲：nil/"" = 无计数；数字串 = vim 风格计数前缀（如 5j 的 5）。
     /// 由休息弹窗回显
     @Published var snoozeInput: String? = nil
 
@@ -38,7 +38,7 @@ class BreakReminderService: NSObject, ObservableObject {
     // Break window
     private var breakWindow: NSWindow?
 
-    // 休息弹窗期间的本地键盘监听（Q 跳过 / L+数字+⏎ 稍后提醒）
+    // 休息弹窗期间的本地键盘监听（Q 跳过 / {count}j 稍后提醒（vim 风格））
     private var keyMonitor: Any?
 
     // Snooze tracking
@@ -372,7 +372,7 @@ class BreakReminderService: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Keyboard Handling (Q 跳过 / L+数字+⏎ 稍后提醒)
+    // MARK: - Keyboard Handling (Q 跳过 / {count}j 稍后提醒（vim 风格）)
 
     private func installKeyMonitor() {
         removeKeyMonitor()
@@ -390,23 +390,12 @@ class BreakReminderService: NSObject, ObservableObject {
         snoozeInput = nil
     }
 
-    /// 返回 true 表示按键已处理（吞掉事件）
+    /// 返回 true 表示按键已处理（吞掉事件）。
+    /// vim 风格：计数前缀 + 动作键，如 5j = 5 分钟后再提醒（无需回车）
     private func handleBreakKeyEvent(_ event: NSEvent) -> Bool {
         guard isBreakTime, breakWindow != nil else { return false }
 
-        // Return / keypad Enter
-        if event.keyCode == 36 || event.keyCode == 76 {
-            guard let input = snoozeInput, let minutes = Int(input), minutes > 0 else {
-                return snoozeInput != nil  // 输入为空时按 ⏎ 不做事但吞掉
-            }
-            let clamped = min(minutes, 480)  // 最多 8 小时
-            print("Snooze via keyboard: \(clamped) min")
-            snoozeInput = nil
-            snoozeBreak(minutes: clamped)
-            return true
-        }
-
-        // Esc：取消稍后输入；未在输入时也当作跳过（保留旧习惯）
+        // Esc：清除计数前缀；无计数时当作跳过（保留旧习惯）
         if event.keyCode == 53 {
             if snoozeInput != nil {
                 snoozeInput = nil
@@ -420,11 +409,13 @@ class BreakReminderService: NSObject, ObservableObject {
             return false
         }
 
-        // 数字：追加到稍后提醒输入
-        if snoozeInput != nil, chars.count == 1, chars.first!.isNumber {
-            if snoozeInput!.count < 3 {
-                snoozeInput! += chars
+        // 数字：累积计数前缀（vim 的 {count}）
+        if chars.count == 1, chars.first!.isNumber {
+            var buffer = snoozeInput ?? ""
+            if buffer.count < 3 {
+                buffer += chars
             }
+            snoozeInput = buffer
             return true
         }
 
@@ -432,8 +423,12 @@ class BreakReminderService: NSObject, ObservableObject {
         case "q":
             skipBreak()
             return true
-        case "l":
-            snoozeInput = ""
+        case "j":
+            // {count}j：count 分钟后再提醒；无计数时按 vim 惯例 = 1
+            let minutes = min(max(Int(snoozeInput ?? "") ?? 1, 1), 480)
+            snoozeInput = nil
+            print("Snooze via keyboard: \(minutes) min")
+            snoozeBreak(minutes: minutes)
             return true
         default:
             return false
@@ -497,7 +492,7 @@ import SwiftUI
 // MARK: - Keyable Break Panel
 
 /// 无边框窗口默认不能成为 key window，休息弹窗需要接收键盘输入
-/// （Q 跳过 / L+数字+⏎ 稍后提醒），因此显式允许
+/// （Q 跳过 / {count}j 稍后提醒（vim 风格）），因此显式允许
 final class KeyableBreakPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
