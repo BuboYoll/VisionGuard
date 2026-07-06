@@ -8,7 +8,9 @@ A macOS eye-care app that helps people who spend long hours in front of a screen
 
 - **Break reminders** — prompts you to look into the distance at configurable intervals to relieve ciliary muscle fatigue.
 - **Blink reminders** — uses the camera to monitor your blink rate and gently fades the screen edges to remind you to blink when the rate drops, helping prevent dry-eye symptoms. Built on top of [BlinkMore](https://github.com/oxremy/BlinkMore) with added support for external cameras (e.g. an iPhone connected via Continuity Camera).
-- **Adaptive color temperature** — f.lux-style automatic color-temperature adjustment to reduce blue-light exposure, especially in the evening.
+- **Forward-head-posture reminders** — after calibrating your good sitting posture, uses the camera to detect when you crane your head toward the screen and pulses the screen edges in a distinct color until you sit back. Reuses the blink-detection face data, so it adds no extra power cost.
+
+> Note: the adaptive color-temperature feature from early versions has been removed (the Gamma API it relied on is incompatible with the App Store sandbox). Use the built-in Night Shift or [f.lux](https://justgetflux.com/) instead.
 
 ## Requirements
 

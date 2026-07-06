@@ -10,9 +10,22 @@
 		138F36082F0D52EB002F3CAE /* VisionGuard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VisionGuard.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1B2C3D4E5F60718293A4B5C /* Exceptions for "VisionGuard" folder in "VisionGuard" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 138F36072F0D52EB002F3CAE /* VisionGuard */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		138F360A2F0D52EB002F3CAE /* VisionGuard */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1B2C3D4E5F60718293A4B5C /* Exceptions for "VisionGuard" folder in "VisionGuard" target */,
+			);
 			path = VisionGuard;
 			sourceTree = "<group>";
 		};
@@ -259,10 +272,8 @@
 				INFOPLIST_FILE = VisionGuard/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VisionGuard;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 需要使用摄像头检测您的眨眼频率，以便在需要时提醒您眨眼";
+				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 使用摄像头在本机检测您的眨眼频率和坐姿（颈前伸），以便适时提醒。画面仅在设备上实时处理，不会被存储或上传。";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
-				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -297,10 +308,8 @@
 				INFOPLIST_FILE = VisionGuard/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = VisionGuard;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 需要使用摄像头检测您的眨眼频率，以便在需要时提醒您眨眼";
+				INFOPLIST_KEY_NSCameraUsageDescription = "VisionGuard 使用摄像头在本机检测您的眨眼频率和坐姿（颈前伸），以便适时提醒。画面仅在设备上实时处理，不会被存储或上传。";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright 2025. All rights reserved.";
-				INFOPLIST_KEY_NSLocationUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "VisionGuard 使用您的位置来自动计算日出日落时间，以便调整屏幕色温。";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

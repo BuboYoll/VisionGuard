@@ -134,46 +134,6 @@ class PreferencesService: ObservableObject {
     @Published var breakReminderImagePath: String? = nil  // nil 表示使用默认图标
     @Published var timerStyle: String = Constants.defaultTimerStyle  // circle, flipClock
 
-    // MARK: - Color Temperature Settings (色温调节)
-    @Published var colorTempEnabled: Bool = Constants.defaultColorTempEnabled
-    @Published var colorTempAutoMode: Bool = Constants.defaultColorTempAutoMode  // false = 手动, true = 自动
-    @Published var manualTemperature: Int = Constants.defaultManualTemperature {
-        didSet {
-            let clamped = max(Constants.minTemperature, min(Constants.maxTemperature, manualTemperature))
-            if clamped != manualTemperature {
-                DispatchQueue.main.async {
-                    self.manualTemperature = clamped
-                }
-            }
-        }
-    }
-    @Published var dayTemperature: Int = Constants.defaultDayTemperature {
-        didSet {
-            let clamped = max(Constants.minTemperature, min(Constants.maxTemperature, dayTemperature))
-            if clamped != dayTemperature {
-                DispatchQueue.main.async {
-                    self.dayTemperature = clamped
-                }
-            }
-        }
-    }
-    @Published var nightTemperature: Int = Constants.defaultNightTemperature {
-        didSet {
-            let clamped = max(Constants.minTemperature, min(Constants.maxTemperature, nightTemperature))
-            if clamped != nightTemperature {
-                DispatchQueue.main.async {
-                    self.nightTemperature = clamped
-                }
-            }
-        }
-    }
-    @Published var useAutoLocation: Bool = Constants.defaultUseAutoLocation
-    @Published var sunriseHour: Int = Constants.defaultSunriseHour
-    @Published var sunriseMinute: Int = Constants.defaultSunriseMinute
-    @Published var sunsetHour: Int = Constants.defaultSunsetHour
-    @Published var sunsetMinute: Int = Constants.defaultSunsetMinute
-    @Published var transitionDuration: Int = Constants.defaultTransitionDuration
-
     // MARK: - Initialization
     private init() {
         loadPreferences()
@@ -284,41 +244,6 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.timerStyle) {
             timerStyle = stored
-        }
-
-        // Color Temperature
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.colorTempEnabled) as? Bool {
-            colorTempEnabled = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.colorTempAutoMode) as? Bool {
-            colorTempAutoMode = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.manualTemperature) as? Int {
-            manualTemperature = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.dayTemperature) as? Int {
-            dayTemperature = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.nightTemperature) as? Int {
-            nightTemperature = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.useAutoLocation) as? Bool {
-            useAutoLocation = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.sunriseHour) as? Int {
-            sunriseHour = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.sunriseMinute) as? Int {
-            sunriseMinute = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.sunsetHour) as? Int {
-            sunsetHour = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.sunsetMinute) as? Int {
-            sunsetMinute = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.transitionDuration) as? Int {
-            transitionDuration = stored
         }
     }
 
@@ -541,84 +466,6 @@ class PreferencesService: ObservableObject {
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.timerStyle)
             }
             .store(in: &cancellables)
-
-        // Color Temperature
-        $colorTempEnabled
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.colorTempEnabled)
-            }
-            .store(in: &cancellables)
-
-        $colorTempAutoMode
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.colorTempAutoMode)
-            }
-            .store(in: &cancellables)
-
-        $manualTemperature
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.manualTemperature)
-            }
-            .store(in: &cancellables)
-
-        $dayTemperature
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.dayTemperature)
-            }
-            .store(in: &cancellables)
-
-        $nightTemperature
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.nightTemperature)
-            }
-            .store(in: &cancellables)
-
-        $useAutoLocation
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.useAutoLocation)
-            }
-            .store(in: &cancellables)
-
-        $sunriseHour
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.sunriseHour)
-            }
-            .store(in: &cancellables)
-
-        $sunriseMinute
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.sunriseMinute)
-            }
-            .store(in: &cancellables)
-
-        $sunsetHour
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.sunsetHour)
-            }
-            .store(in: &cancellables)
-
-        $sunsetMinute
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.sunsetMinute)
-            }
-            .store(in: &cancellables)
-
-        $transitionDuration
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.transitionDuration)
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: - Helper Methods
@@ -634,20 +481,5 @@ class PreferencesService: ObservableObject {
         shouldSkipSaving = true
         action()
         shouldSkipSaving = false
-    }
-
-    // MARK: - Computed Properties for Time
-    var sunriseTime: Date {
-        var components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        components.hour = sunriseHour
-        components.minute = sunriseMinute
-        return Calendar.current.date(from: components) ?? Date()
-    }
-
-    var sunsetTime: Date {
-        var components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        components.hour = sunsetHour
-        components.minute = sunsetMinute
-        return Calendar.current.date(from: components) ?? Date()
     }
 }

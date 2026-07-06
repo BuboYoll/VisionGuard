@@ -83,23 +83,6 @@ enum Constants {
     // 计时器样式
     static let defaultTimerStyle: String = "circle" // circle, flipClock
 
-    // MARK: - Color Temperature (色温调节)
-    static let defaultColorTempEnabled: Bool = false
-    static let defaultColorTempAutoMode: Bool = false  // false = 手动模式, true = 自动模式
-    static let defaultManualTemperature: Int = 6500 // 手动模式下的色温
-    static let defaultDayTemperature: Int = 6500 // Kelvin (自动模式日间)
-    static let defaultNightTemperature: Int = 2700 // Kelvin (自动模式夜间)
-    static let minTemperature: Int = 2700 // Warm
-    static let maxTemperature: Int = 6500 // Cool/Normal
-
-    static let defaultSunriseHour: Int = 6
-    static let defaultSunriseMinute: Int = 30
-    static let defaultSunsetHour: Int = 18
-    static let defaultSunsetMinute: Int = 30
-
-    static let defaultUseAutoLocation: Bool = false
-    static let defaultTransitionDuration: Int = 120 // minutes (默认2小时过渡)
-
     // MARK: - Animation Constants
     static let fadeInDuration: Double = 1.0
     static let fadeOutDuration: Double = 0.05 // Instant fade out (50ms)
@@ -141,19 +124,6 @@ enum Constants {
         static let timerStyle = "timerStyle"
         static let customMinBreakDuration = "customMinBreakDuration"
         static let customMaxBreakDuration = "customMaxBreakDuration"
-
-        // Color Temperature
-        static let colorTempEnabled = "colorTempEnabled"
-        static let colorTempAutoMode = "colorTempAutoMode"
-        static let manualTemperature = "manualTemperature"
-        static let dayTemperature = "dayTemperature"
-        static let nightTemperature = "nightTemperature"
-        static let useAutoLocation = "useAutoLocation"
-        static let sunriseHour = "sunriseHour"
-        static let sunriseMinute = "sunriseMinute"
-        static let sunsetHour = "sunsetHour"
-        static let sunsetMinute = "sunsetMinute"
-        static let transitionDuration = "transitionDuration"
     }
 
     // MARK: - URLs

@@ -18,7 +18,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case blinkReminder = "眨眼提醒"
     case postureReminder = "颈前伸提醒"
     case breakReminder = "休息提醒"
-    case colorTemperature = "护眼色温"
 
     var id: String { rawValue }
 
@@ -27,7 +26,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .blinkReminder: return "eye"
         case .postureReminder: return "figure.seated.side"
         case .breakReminder: return "cup.and.saucer"
-        case .colorTemperature: return "thermometer.sun"
         }
     }
 }
@@ -36,7 +34,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var preferencesService = PreferencesService.shared
-    @ObservedObject var colorTemperatureService = ColorTemperatureService.shared
     @State private var selectedTab: SettingsTab = .blinkReminder
 
     var body: some View {
@@ -60,11 +57,6 @@ struct SettingsView: View {
                     PostureReminderSettingsView(preferencesService: preferencesService)
                 case .breakReminder:
                     BreakReminderSettingsView(preferencesService: preferencesService)
-                case .colorTemperature:
-                    ColorTemperatureSettingsView(
-                        preferencesService: preferencesService,
-                        colorTemperatureService: colorTemperatureService
-                    )
                 }
             }
             .navigationTitle(selectedTab.rawValue)

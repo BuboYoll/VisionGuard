@@ -20,7 +20,6 @@ class StatusBarController {
     private var preferencesService = PreferencesService.shared
     private var fadeService = FadeService.shared
     private var breakReminderService = BreakReminderService.shared
-    private var colorTemperatureService = ColorTemperatureService.shared
     private var postureService = PostureDetectionService.shared
     private var eyeTrackingService: EyeTrackingService?
 
@@ -28,7 +27,6 @@ class StatusBarController {
     private var blinkReminderMenuItem: NSMenuItem?
     private var postureReminderMenuItem: NSMenuItem?
     private var breakReminderMenuItem: NSMenuItem?
-    private var colorTempMenuItem: NSMenuItem?
 
     private var cancelBag = Set<AnyCancellable>()
     private var eyeTrackingCancelBag = Set<AnyCancellable>()
@@ -275,16 +273,6 @@ class StatusBarController {
         menu.addItem(breakReminderItem)
         self.breakReminderMenuItem = breakReminderItem
 
-        // 护眼色温
-        let colorTempItem = NSMenuItem(
-            title: colorTempMenuTitle(),
-            action: #selector(toggleColorTemperature(_:)),
-            keyEquivalent: ""
-        )
-        colorTempItem.target = self
-        menu.addItem(colorTempItem)
-        self.colorTempMenuItem = colorTempItem
-
         menu.addItem(NSMenuItem.separator())
 
         // 设置...
@@ -333,16 +321,6 @@ class StatusBarController {
             }
         } else {
             return "休息提醒: 已禁用"
-        }
-    }
-
-    private func colorTempMenuTitle() -> String {
-        if preferencesService.colorTempEnabled {
-            let temp = colorTemperatureService.currentTemperature
-            let mode = preferencesService.colorTempAutoMode ? "自动" : "手动"
-            return "护眼色温: \(mode) (\(temp)K)"
-        } else {
-            return "护眼色温: 已禁用"
         }
     }
 
@@ -453,34 +431,6 @@ class StatusBarController {
             }
             .store(in: &cancelBag)
 
-        // 监听色温启用状态变化
-        preferencesService.$colorTempEnabled
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self = self else { return }
-                self.colorTempMenuItem?.title = self.colorTempMenuTitle()
-            }
-            .store(in: &cancelBag)
-
-        // 监听色温模式变化（手动/自动）
-        preferencesService.$colorTempAutoMode
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self = self else { return }
-                self.colorTempMenuItem?.title = self.colorTempMenuTitle()
-            }
-            .store(in: &cancelBag)
-
-        // 监听当前色温变化
-        colorTemperatureService.$currentTemperature
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self = self else { return }
-                self.colorTempMenuItem?.title = self.colorTempMenuTitle()
-            }
-            .store(in: &cancelBag)
     }
 
     // MARK: - Actions
@@ -542,10 +492,6 @@ class StatusBarController {
 
     @objc private func toggleBreakReminder(_ sender: NSMenuItem) {
         preferencesService.breakReminderEnabled = !preferencesService.breakReminderEnabled
-    }
-
-    @objc private func toggleColorTemperature(_ sender: NSMenuItem) {
-        preferencesService.colorTempEnabled = !preferencesService.colorTempEnabled
     }
 
     @objc private func showSettings() {
@@ -876,7 +822,7 @@ struct HelpView: View {
 
                     HStack(alignment: .top) {
                         Text("3.")
-                        Text("护眼色温：根据日出日落自动调整屏幕色温，减少蓝光对眼睛和睡眠的影响。支持手动设置时间或自动获取位置计算。可自定义Gamma曲线。")
+                        Text("颈前伸提醒：使用摄像头检测头部前伸凑近屏幕的不良姿势。校准良好坐姿后，检测到颈前伸时屏幕边缘会以独立颜色脉冲提醒您调整姿势。")
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -911,133 +857,6 @@ struct HelpView: View {
             .padding()
         }
         .frame(minWidth: 400, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
-    }
-}
-
-// MARK: - Custom Gamma Settings View
-
-struct CustomGammaSettingsView: View {
-    @ObservedObject var service: ColorTemperatureService
-    @State private var redGamma: Double = 1.0
-    @State private var greenGamma: Double = 1.0
-    @State private var blueGamma: Double = 1.0
-    @State private var redMax: Double = 1.0
-    @State private var greenMax: Double = 1.0
-    @State private var blueMax: Double = 1.0
-    @State private var profileName: String = "自定义配置"
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("自定义 Gamma 校准")
-                .font(.headline)
-
-            Text("调整RGB通道的Gamma值和最大亮度，实时预览效果。")
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            Divider()
-
-            // Red channel
-            VStack(alignment: .leading, spacing: 4) {
-                Text("红色通道")
-                    .font(.subheadline)
-                    .foregroundColor(.red)
-                HStack {
-                    Text("Gamma:")
-                    Slider(value: $redGamma, in: 0.5...2.0, step: 0.1) { _ in applyGamma() }
-                    Text(String(format: "%.1f", redGamma))
-                        .frame(width: 40)
-                }
-                HStack {
-                    Text("最大值:")
-                    Slider(value: $redMax, in: 0.3...1.0, step: 0.05) { _ in applyGamma() }
-                    Text(String(format: "%.2f", redMax))
-                        .frame(width: 40)
-                }
-            }
-
-            // Green channel
-            VStack(alignment: .leading, spacing: 4) {
-                Text("绿色通道")
-                    .font(.subheadline)
-                    .foregroundColor(.green)
-                HStack {
-                    Text("Gamma:")
-                    Slider(value: $greenGamma, in: 0.5...2.0, step: 0.1) { _ in applyGamma() }
-                    Text(String(format: "%.1f", greenGamma))
-                        .frame(width: 40)
-                }
-                HStack {
-                    Text("最大值:")
-                    Slider(value: $greenMax, in: 0.3...1.0, step: 0.05) { _ in applyGamma() }
-                    Text(String(format: "%.2f", greenMax))
-                        .frame(width: 40)
-                }
-            }
-
-            // Blue channel
-            VStack(alignment: .leading, spacing: 4) {
-                Text("蓝色通道")
-                    .font(.subheadline)
-                    .foregroundColor(.blue)
-                HStack {
-                    Text("Gamma:")
-                    Slider(value: $blueGamma, in: 0.5...2.0, step: 0.1) { _ in applyGamma() }
-                    Text(String(format: "%.1f", blueGamma))
-                        .frame(width: 40)
-                }
-                HStack {
-                    Text("最大值:")
-                    Slider(value: $blueMax, in: 0.3...1.0, step: 0.05) { _ in applyGamma() }
-                    Text(String(format: "%.2f", blueMax))
-                        .frame(width: 40)
-                }
-            }
-
-            Divider()
-
-            // Save profile
-            HStack {
-                TextField("配置名称", text: $profileName)
-                    .textFieldStyle(RoundedBorderTextFieldStyle())
-
-                Button("保存配置") {
-                    let profile = GammaProfile(
-                        name: profileName,
-                        redMax: Float(redMax), redGamma: Float(redGamma),
-                        greenMax: Float(greenMax), greenGamma: Float(greenGamma),
-                        blueMax: Float(blueMax), blueGamma: Float(blueGamma)
-                    )
-                    service.saveCustomProfile(profile)
-                }
-
-                Button("重置") {
-                    resetToDefault()
-                }
-            }
-
-            Spacer()
-        }
-        .padding()
-        .frame(width: 400, height: 450)
-    }
-
-    private func applyGamma() {
-        service.setCustomGammaFull(
-            redMin: 0, redMax: Float(redMax), redGamma: Float(redGamma),
-            greenMin: 0, greenMax: Float(greenMax), greenGamma: Float(greenGamma),
-            blueMin: 0, blueMax: Float(blueMax), blueGamma: Float(blueGamma)
-        )
-    }
-
-    private func resetToDefault() {
-        redGamma = 1.0
-        greenGamma = 1.0
-        blueGamma = 1.0
-        redMax = 1.0
-        greenMax = 1.0
-        blueMax = 1.0
-        service.resetToDefaultGamma()
     }
 }
 
