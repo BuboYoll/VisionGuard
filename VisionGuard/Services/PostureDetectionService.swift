@@ -86,6 +86,7 @@ class PostureDetectionService: ObservableObject {
     private var calibrationCenterYSamples: [Double] = []
     private var calibrationCenterXSamples: [Double] = []
     private var calibrationNoseOffsetSamples: [Double] = []
+    private var calibrationEyeDistanceSamples: [Double] = []
     private var calibrationStart: Date?
     private var calibrationTimeoutWorkItem: DispatchWorkItem?
 
@@ -152,8 +153,18 @@ class PostureDetectionService: ObservableObject {
             return
         }
 
-        // 主信号1：面积比（凑近摄像头方向）
-        let ratio = metrics.boundingBoxHeight / baseline
+        // 主信号1：距离比例（凑近摄像头方向）。
+        // 首选双眼间距：俯仰旋转轴与双眼连线平行，抬头/低头投影长度不变；
+        // 欧氏距离对歪头（roll）也不变；转头只会使其缩小（不会误触发）。
+        // 人脸框高度会随抬头变大（面部更正对摄像头），是已知的误报源，
+        // 仅在旧校准数据（无瞳距基线）时回退使用。
+        let baselineEyeDistance = preferencesService.postureBaselineEyeDistance
+        let ratio: Double
+        if baselineEyeDistance > 0, let eyeDistance = metrics.eyeDistance {
+            ratio = eyeDistance / baselineEyeDistance
+        } else {
+            ratio = metrics.boundingBoxHeight / baseline
+        }
         currentRatio = ratio
 
         let sizeTrigger = preferencesService.postureSensitivity
@@ -284,6 +295,7 @@ class PostureDetectionService: ObservableObject {
         calibrationCenterYSamples = []
         calibrationCenterXSamples = []
         calibrationNoseOffsetSamples = []
+        calibrationEyeDistanceSamples = []
         calibrationStart = Date()
         calibrationState = .collecting(progress: 0)
 
@@ -309,6 +321,9 @@ class PostureDetectionService: ObservableObject {
             calibrationCenterXSamples.append(metrics.boundingBoxCenterX)
             if let noseOffset = metrics.noseOffsetX {
                 calibrationNoseOffsetSamples.append(noseOffset)
+            }
+            if let eyeDistance = metrics.eyeDistance {
+                calibrationEyeDistanceSamples.append(eyeDistance)
             }
         }
 
@@ -336,17 +351,21 @@ class PostureDetectionService: ObservableObject {
         let avgNoseOffset = calibrationNoseOffsetSamples.isEmpty
             ? 0
             : calibrationNoseOffsetSamples.reduce(0, +) / Double(calibrationNoseOffsetSamples.count)
+        let avgEyeDistance = calibrationEyeDistanceSamples.isEmpty
+            ? 0
+            : calibrationEyeDistanceSamples.reduce(0, +) / Double(calibrationEyeDistanceSamples.count)
 
         preferencesService.postureBaselineFaceHeight = avgHeight
         preferencesService.postureBaselineFaceCenterY = avgCenterY
         preferencesService.postureBaselineFaceCenterX = avgCenterX
         preferencesService.postureBaselineNoseOffsetX = avgNoseOffset
+        preferencesService.postureBaselineEyeDistance = avgEyeDistance
 
         calibrationState = .done
         resetDetectionState()
 
         let mode = detectionMode == .side ? "side" : "frontal"
-        print("Posture baseline calibrated: faceHeight=\(String(format: "%.4f", avgHeight)), centerX=\(String(format: "%.4f", avgCenterX)), noseOffset=\(String(format: "%.3f", avgNoseOffset)) -> \(mode) mode (\(calibrationHeightSamples.count) samples)")
+        print("Posture baseline calibrated: eyeDistance=\(String(format: "%.4f", avgEyeDistance)), faceHeight=\(String(format: "%.4f", avgHeight)), centerX=\(String(format: "%.4f", avgCenterX)), noseOffset=\(String(format: "%.3f", avgNoseOffset)) -> \(mode) mode (\(calibrationHeightSamples.count) samples)")
     }
 
     /// 清除校准基线
@@ -355,6 +374,7 @@ class PostureDetectionService: ObservableObject {
         preferencesService.postureBaselineFaceCenterY = 0
         preferencesService.postureBaselineFaceCenterX = 0
         preferencesService.postureBaselineNoseOffsetX = 0
+        preferencesService.postureBaselineEyeDistance = 0
         calibrationState = .idle
         resetDetectionState()
     }

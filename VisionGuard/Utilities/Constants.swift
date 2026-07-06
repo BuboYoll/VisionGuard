@@ -123,6 +123,7 @@ enum Constants {
         static let postureBaselineFaceCenterY = "postureBaselineFaceCenterY"
         static let postureBaselineFaceCenterX = "postureBaselineFaceCenterX"
         static let postureBaselineNoseOffsetX = "postureBaselineNoseOffsetX"
+        static let postureBaselineEyeDistance = "postureBaselineEyeDistance"
 
         // Break Reminder
         static let breakReminderEnabled = "breakReminderEnabled"

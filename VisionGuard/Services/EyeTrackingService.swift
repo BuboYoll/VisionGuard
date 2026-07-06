@@ -24,7 +24,12 @@ struct FaceMetrics {
     /// 侧脸时鼻子投影偏向面部朝向一侧，因此该值的符号即"用户前方"
     /// 在画面中的方向——与 Vision yaw 的符号约定和镜像无关
     let noseOffsetX: Double?
-    /// Vision 估计的头部俯仰角（弧度），部分设备/版本可能为 nil
+    /// 双眼中心间距（图像归一化坐标欧氏距离），首选的"到摄像头距离"代理。
+    /// 俯仰旋转轴与双眼连线平行 → 抬头/低头投影长度不变；
+    /// 欧氏距离 → 歪头（roll）不变；左右转头只会使其缩小（安全方向）。
+    /// 相比人脸框高度，对头部旋转鲁棒得多。
+    let eyeDistance: Double?
+    /// Vision 估计的头部俯仰角（弧度），部分设备/版本可能为 nil。诊断用
     let pitch: Double?
     let timestamp: Date
 }
@@ -668,6 +673,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             boundingBoxCenterY: Double(observation.boundingBox.midY),
             boundingBoxCenterX: Double(observation.boundingBox.midX),
             noseOffsetX: noseOffset,
+            eyeDistance: eyeCenterDistance(observation),
             pitch: observation.pitch?.doubleValue,
             timestamp: Date()
         )
@@ -675,6 +681,31 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         DispatchQueue.main.async { [weak self] in
             self?.latestFaceMetrics = metrics
         }
+    }
+
+    /// 双眼中心在图像归一化空间中的欧氏距离。
+    /// landmark 点在人脸框归一化空间内，需先映射回图像空间
+    private func eyeCenterDistance(_ observation: VNFaceObservation) -> Double? {
+        guard let leftPoints = observation.landmarks?.leftEye?.normalizedPoints,
+              let rightPoints = observation.landmarks?.rightEye?.normalizedPoints,
+              !leftPoints.isEmpty, !rightPoints.isEmpty else {
+            return nil
+        }
+
+        let box = observation.boundingBox
+
+        func imageSpaceCenter(_ points: [CGPoint]) -> (x: Double, y: Double) {
+            let meanX = points.reduce(0.0) { $0 + Double($1.x) } / Double(points.count)
+            let meanY = points.reduce(0.0) { $0 + Double($1.y) } / Double(points.count)
+            return (Double(box.minX) + meanX * Double(box.width),
+                    Double(box.minY) + meanY * Double(box.height))
+        }
+
+        let left = imageSpaceCenter(leftPoints)
+        let right = imageSpaceCenter(rightPoints)
+        let dx = left.x - right.x
+        let dy = left.y - right.y
+        return (dx * dx + dy * dy).squareRoot()
     }
 
     // MARK: - Eye Aspect Ratio (EAR) calculation

@@ -107,6 +107,9 @@ class PreferencesService: ObservableObject {
     /// 校准的基线鼻尖水平偏移（人脸框宽度比例）。绝对值大 → 摄像头侧置，
     /// 符号指示画面中哪个方向是用户的"前方"
     @Published var postureBaselineNoseOffsetX: Double = 0
+    /// 校准的基线双眼间距（图像归一化坐标）。首选距离代理，对头部
+    /// 俯仰/侧倾旋转鲁棒；0 表示旧校准数据，回退用人脸框高度
+    @Published var postureBaselineEyeDistance: Double = 0
 
     // MARK: - Break Reminder Settings (休息提醒)
     @Published var breakReminderEnabled: Bool = Constants.defaultBreakReminderEnabled
@@ -223,6 +226,9 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineNoseOffsetX) as? Double {
             postureBaselineNoseOffsetX = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineEyeDistance) as? Double {
+            postureBaselineEyeDistance = stored
         }
 
         // Break Reminder
@@ -418,6 +424,13 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineNoseOffsetX)
+            }
+            .store(in: &cancellables)
+
+        $postureBaselineEyeDistance
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineEyeDistance)
             }
             .store(in: &cancellables)
 
