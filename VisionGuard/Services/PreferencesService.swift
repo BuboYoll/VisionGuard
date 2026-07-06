@@ -102,6 +102,11 @@ class PreferencesService: ObservableObject {
     @Published var postureBaselineFaceHeight: Double = 0
     /// 校准的基线面部中心Y（归一化），供后续加入"头部下沉"信号使用
     @Published var postureBaselineFaceCenterY: Double = 0
+    /// 校准的基线面部中心X（归一化），侧置摄像头模式检测前伸位移用
+    @Published var postureBaselineFaceCenterX: Double = 0
+    /// 校准的基线鼻尖水平偏移（人脸框宽度比例）。绝对值大 → 摄像头侧置，
+    /// 符号指示画面中哪个方向是用户的"前方"
+    @Published var postureBaselineNoseOffsetX: Double = 0
 
     // MARK: - Break Reminder Settings (休息提醒)
     @Published var breakReminderEnabled: Bool = Constants.defaultBreakReminderEnabled
@@ -212,6 +217,12 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterY) as? Double {
             postureBaselineFaceCenterY = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterX) as? Double {
+            postureBaselineFaceCenterX = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineNoseOffsetX) as? Double {
+            postureBaselineNoseOffsetX = stored
         }
 
         // Break Reminder
@@ -393,6 +404,20 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterY)
+            }
+            .store(in: &cancellables)
+
+        $postureBaselineFaceCenterX
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterX)
+            }
+            .store(in: &cancellables)
+
+        $postureBaselineNoseOffsetX
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineNoseOffsetX)
             }
             .store(in: &cancellables)
 

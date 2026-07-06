@@ -106,68 +106,71 @@ class FadeService: ObservableObject {
     }
 
     private func handleScreenChangeDebounced() {
-        guard let mainScreen = NSScreen.screens.first else { return }
-
-        let needsRecreation = fadeWindows.isEmpty ||
-                             (fadeWindows.count == 1 && fadeWindows[0].screen != mainScreen)
-
-        if needsRecreation {
-            let wasVisible = isFaded
-
-            fadeWindows.forEach { $0.close() }
-            fadeWindows.removeAll()
-            createFadeWindowForMainScreen()
-
-            if wasVisible {
-                applyFade(mode: currentMode, immediately: true)
-            }
-        } else if isFaded {
-            if let window = fadeWindows.first, window.frame != mainScreen.frame {
-                window.setFrame(mainScreen.frame, display: true, animate: false)
-            }
+        let wasVisible = isFaded
+        rebuildFadeWindowsIfNeeded()
+        if wasVisible {
+            applyFade(mode: currentMode, immediately: true)
         }
     }
 
     private func setupFadeWindows() {
-        createFadeWindowForMainScreen()
+        createFadeWindows()
     }
 
-    private func createFadeWindowForMainScreen() {
-        guard let mainScreen = NSScreen.screens.first else { return }
+    /// 屏幕数量或尺寸与现有窗口不匹配时，重建全部渐变窗口。
+    /// 多屏场景（如 MacBook 外接显示器）下每块屏幕都要有自己的覆盖层，
+    /// 否则用户看着外接屏时提醒只在另一块屏幕上闪。
+    private func rebuildFadeWindowsIfNeeded() {
+        let screens = NSScreen.screens
+        let matches = fadeWindows.count == screens.count &&
+            zip(fadeWindows, screens).allSatisfy { $0.frame == $1.frame }
 
-        // Use NSPanel + .nonactivatingPanel so the overlay can render above
-        // fullscreen apps without stealing focus.
-        let panel = NSPanel(
-            contentRect: mainScreen.frame,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false,
-            screen: mainScreen
-        )
+        guard !matches else { return }
 
-        // .screenSaver is the highest commonly-safe level that also draws above
-        // fullscreen apps; combined with .canJoinAllSpaces + .fullScreenAuxiliary
-        // this makes the fade visible on every Space, including fullscreen ones.
-        panel.level = .screenSaver
-        panel.collectionBehavior = [
-            .canJoinAllSpaces,
-            .stationary,
-            .fullScreenAuxiliary,
-            .ignoresCycle
-        ]
-        panel.isFloatingPanel = true
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.hidesOnDeactivate = false
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
-        panel.ignoresMouseEvents = true
-        panel.isReleasedWhenClosed = false
+        fadeWindows.forEach { $0.close() }
+        fadeWindows.removeAll()
+        createFadeWindows()
+        print("Fade windows rebuilt for \(screens.count) screen(s)")
+    }
 
-        let fadeView = FadeView(viewModel: fadeViewModel)
-        panel.contentView = NSHostingView(rootView: fadeView)
+    /// 为当前所有屏幕各创建一个渐变窗口
+    private func createFadeWindows() {
+        for screen in NSScreen.screens {
+            // Use NSPanel + .nonactivatingPanel so the overlay can render above
+            // fullscreen apps without stealing focus.
+            let panel = NSPanel(
+                contentRect: screen.frame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false,
+                screen: screen
+            )
 
-        fadeWindows.append(panel)
+            // .screenSaver is the highest commonly-safe level that also draws above
+            // fullscreen apps; combined with .canJoinAllSpaces + .fullScreenAuxiliary
+            // this makes the fade visible on every Space, including fullscreen ones.
+            panel.level = .screenSaver
+            panel.collectionBehavior = [
+                .canJoinAllSpaces,
+                .stationary,
+                .fullScreenAuxiliary,
+                .ignoresCycle
+            ]
+            panel.isFloatingPanel = true
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.hidesOnDeactivate = false
+            panel.backgroundColor = .clear
+            panel.isOpaque = false
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = true
+            panel.isReleasedWhenClosed = false
+
+            // 各窗口共享同一个 viewModel，动画状态天然同步
+            let fadeView = FadeView(viewModel: fadeViewModel)
+            panel.contentView = NSHostingView(rootView: fadeView)
+
+            fadeWindows.append(panel)
+        }
     }
 
     func applyFade(mode: Mode = .blink, immediately: Bool = false) {
@@ -282,22 +285,10 @@ class FadeService: ObservableObject {
     }
 
     private func ensureFadeWindowsAreProperlyPositioned() {
-        guard let mainScreen = NSScreen.screens.first else { return }
+        rebuildFadeWindowsIfNeeded()
 
-        if let window = fadeWindows.first {
-            if window.frame != mainScreen.frame {
-                window.setFrame(mainScreen.frame, display: true, animate: false)
-            }
-
-            if window.screen != mainScreen {
-                if !isFaded {
-                    window.close()
-                    fadeWindows.removeFirst()
-                    createFadeWindowForMainScreen()
-                }
-            }
-
-            if isFaded {
+        if isFaded {
+            fadeWindows.forEach { window in
                 window.level = .screenSaver
                 if !window.isVisible {
                     window.orderFrontRegardless()

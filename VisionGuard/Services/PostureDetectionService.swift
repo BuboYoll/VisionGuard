@@ -36,14 +36,30 @@ class PostureDetectionService: ObservableObject {
         case failed(String)
     }
 
+    /// 检测模式，由校准时的鼻尖偏移自动判定
+    enum DetectionMode {
+        /// 摄像头正对用户：以面部放大（凑近）为主信号
+        case frontal
+        /// 摄像头侧置（如多屏时 MacBook 在主显示器侧面）：
+        /// 以人脸中心沿"前方"的水平位移为主信号，面积为辅助信号
+        case side
+    }
+
     // MARK: - Published Properties
     @Published var isPoorPosture: Bool = false
     @Published var calibrationState: CalibrationState = .idle
     /// 当前面部高度 / 基线的比例，用于设置界面的实时反馈；0 表示无数据
     @Published var currentRatio: Double = 0
+    /// 侧置模式下当前的前伸位移（基线头高单位），正值 = 向屏幕前伸
+    @Published var currentForwardDisplacement: Double = 0
 
     var isCalibrated: Bool {
         preferencesService.postureBaselineFaceHeight > 0
+    }
+
+    var detectionMode: DetectionMode {
+        abs(preferencesService.postureBaselineNoseOffsetX) >= Constants.postureSideModeNoseOffsetThreshold
+            ? .side : .frontal
     }
 
     // MARK: - Private Properties
@@ -68,6 +84,8 @@ class PostureDetectionService: ObservableObject {
     // 校准采样
     private var calibrationHeightSamples: [Double] = []
     private var calibrationCenterYSamples: [Double] = []
+    private var calibrationCenterXSamples: [Double] = []
+    private var calibrationNoseOffsetSamples: [Double] = []
     private var calibrationStart: Date?
     private var calibrationTimeoutWorkItem: DispatchWorkItem?
 
@@ -128,18 +146,46 @@ class PostureDetectionService: ObservableObject {
             if currentRatio != 0 {
                 currentRatio = 0
             }
+            if currentForwardDisplacement != 0 {
+                currentForwardDisplacement = 0
+            }
             return
         }
 
+        // 主信号1：面积比（凑近摄像头方向）
         let ratio = metrics.boundingBoxHeight / baseline
         currentRatio = ratio
 
-        let triggerThreshold = preferencesService.postureSensitivity
-        let recoverThreshold = triggerThreshold - Constants.postureRecoverHysteresis
+        let sizeTrigger = preferencesService.postureSensitivity
+        let sizeRecover = sizeTrigger - Constants.postureRecoverHysteresis
+
+        var poorSignal = ratio >= sizeTrigger
+        var recoverSignal = ratio <= sizeRecover
+
+        // 主信号2（仅侧置模式）：人脸中心沿"前方"的水平位移。
+        // 摄像头侧置时颈前伸是横穿画面的平移，面积几乎不变，
+        // 位移才是主信号；面积比保留用于兜住朝摄像头一侧凑近的情况。
+        if detectionMode == .side {
+            let facingSign: Double = preferencesService.postureBaselineNoseOffsetX >= 0 ? 1.0 : -1.0
+            let displacement = facingSign
+                * (metrics.boundingBoxCenterX - preferencesService.postureBaselineFaceCenterX)
+                / baseline  // 用基线头高归一化，与坐得远近无关
+            currentForwardDisplacement = displacement
+
+            let dispTrigger = (sizeTrigger - 1.0) * Constants.postureDisplacementSensitivityScale
+            let dispRecover = dispTrigger
+                - Constants.postureRecoverHysteresis * Constants.postureDisplacementSensitivityScale
+
+            poorSignal = poorSignal || displacement >= dispTrigger
+            recoverSignal = recoverSignal && displacement <= dispRecover
+        } else if currentForwardDisplacement != 0 {
+            currentForwardDisplacement = 0
+        }
+
         let now = metrics.timestamp
 
         if !isPoorPosture {
-            if ratio >= triggerThreshold {
+            if poorSignal {
                 if let since = poorSince {
                     if now.timeIntervalSince(since) >= Constants.postureTriggerSeconds {
                         setPoorPosture(true)
@@ -151,7 +197,7 @@ class PostureDetectionService: ObservableObject {
                 poorSince = nil
             }
         } else {
-            if ratio <= recoverThreshold {
+            if recoverSignal {
                 if let since = recoveredSince {
                     if now.timeIntervalSince(since) >= Constants.postureRecoverSeconds {
                         setPoorPosture(false)
@@ -185,6 +231,7 @@ class PostureDetectionService: ObservableObject {
         poorSince = nil
         recoveredSince = nil
         currentRatio = 0
+        currentForwardDisplacement = 0
         if isPoorPosture {
             isPoorPosture = false
         }
@@ -235,6 +282,8 @@ class PostureDetectionService: ObservableObject {
 
         calibrationHeightSamples = []
         calibrationCenterYSamples = []
+        calibrationCenterXSamples = []
+        calibrationNoseOffsetSamples = []
         calibrationStart = Date()
         calibrationState = .collecting(progress: 0)
 
@@ -257,6 +306,10 @@ class PostureDetectionService: ObservableObject {
         if let metrics = metrics {
             calibrationHeightSamples.append(metrics.boundingBoxHeight)
             calibrationCenterYSamples.append(metrics.boundingBoxCenterY)
+            calibrationCenterXSamples.append(metrics.boundingBoxCenterX)
+            if let noseOffset = metrics.noseOffsetX {
+                calibrationNoseOffsetSamples.append(noseOffset)
+            }
         }
 
         let elapsed = Date().timeIntervalSince(start)
@@ -279,20 +332,29 @@ class PostureDetectionService: ObservableObject {
 
         let avgHeight = calibrationHeightSamples.reduce(0, +) / Double(calibrationHeightSamples.count)
         let avgCenterY = calibrationCenterYSamples.reduce(0, +) / Double(calibrationCenterYSamples.count)
+        let avgCenterX = calibrationCenterXSamples.reduce(0, +) / Double(calibrationCenterXSamples.count)
+        let avgNoseOffset = calibrationNoseOffsetSamples.isEmpty
+            ? 0
+            : calibrationNoseOffsetSamples.reduce(0, +) / Double(calibrationNoseOffsetSamples.count)
 
         preferencesService.postureBaselineFaceHeight = avgHeight
         preferencesService.postureBaselineFaceCenterY = avgCenterY
+        preferencesService.postureBaselineFaceCenterX = avgCenterX
+        preferencesService.postureBaselineNoseOffsetX = avgNoseOffset
 
         calibrationState = .done
         resetDetectionState()
 
-        print("Posture baseline calibrated: faceHeight=\(String(format: "%.4f", avgHeight)), centerY=\(String(format: "%.4f", avgCenterY)) (\(calibrationHeightSamples.count) samples)")
+        let mode = detectionMode == .side ? "side" : "frontal"
+        print("Posture baseline calibrated: faceHeight=\(String(format: "%.4f", avgHeight)), centerX=\(String(format: "%.4f", avgCenterX)), noseOffset=\(String(format: "%.3f", avgNoseOffset)) -> \(mode) mode (\(calibrationHeightSamples.count) samples)")
     }
 
     /// 清除校准基线
     func clearCalibration() {
         preferencesService.postureBaselineFaceHeight = 0
         preferencesService.postureBaselineFaceCenterY = 0
+        preferencesService.postureBaselineFaceCenterX = 0
+        preferencesService.postureBaselineNoseOffsetX = 0
         calibrationState = .idle
         resetDetectionState()
     }

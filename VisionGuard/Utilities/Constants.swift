@@ -60,6 +60,14 @@ enum Constants {
     static let postureRecoverHysteresis: Double = 0.06
     // 校准采样时长
     static let postureCalibrationSeconds: Double = 3.0
+
+    // 侧置摄像头模式（多屏场景：MacBook 放在主显示器侧面）
+    // 侧脸时鼻尖投影偏向面部朝向一侧；校准时鼻尖相对人脸框中线的
+    // 水平偏移超过该值（人脸框宽度比例）即判定摄像头为侧置
+    static let postureSideModeNoseOffsetThreshold: Double = 0.08
+    // 侧置模式的前伸位移阈值 = (postureSensitivity - 1.0) × 该系数，
+    // 单位为基线头高。默认灵敏度 1.2 → 0.35 头高 ≈ 前伸 7-8cm
+    static let postureDisplacementSensitivityScale: Double = 1.75
     // 姿势提醒脉冲：亮 posturePulseOnDuration 秒，周期 posturePulsePeriod 秒
     static let posturePulsePeriod: Double = 5.0
     static let posturePulseOnDuration: Double = 2.5
@@ -113,6 +121,8 @@ enum Constants {
         static let postureSensitivity = "postureSensitivity"
         static let postureBaselineFaceHeight = "postureBaselineFaceHeight"
         static let postureBaselineFaceCenterY = "postureBaselineFaceCenterY"
+        static let postureBaselineFaceCenterX = "postureBaselineFaceCenterX"
+        static let postureBaselineNoseOffsetX = "postureBaselineNoseOffsetX"
 
         // Break Reminder
         static let breakReminderEnabled = "breakReminderEnabled"

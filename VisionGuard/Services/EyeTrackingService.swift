@@ -18,6 +18,12 @@ struct FaceMetrics {
     let boundingBoxHeight: Double
     /// 人脸包围盒中心 Y（0-1）
     let boundingBoxCenterY: Double
+    /// 人脸包围盒中心 X（0-1），侧置摄像头模式检测水平前伸位移用
+    let boundingBoxCenterX: Double
+    /// 鼻部关键点相对人脸框中线的水平偏移（人脸框宽度比例，-0.5~0.5）。
+    /// 侧脸时鼻子投影偏向面部朝向一侧，因此该值的符号即"用户前方"
+    /// 在画面中的方向——与 Vision yaw 的符号约定和镜像无关
+    let noseOffsetX: Double?
     /// Vision 估计的头部俯仰角（弧度），部分设备/版本可能为 nil
     let pitch: Double?
     let timestamp: Date
@@ -649,9 +655,19 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         metricsFrameCounter += 1
         guard metricsFrameCounter % metricsPublishInterval == 0 else { return }
 
+        // 鼻部关键点均值相对人脸框中线（0.5）的偏移；landmark 点坐标
+        // 本身就在人脸框归一化空间内
+        var noseOffset: Double? = nil
+        if let nosePoints = observation.landmarks?.nose?.normalizedPoints, !nosePoints.isEmpty {
+            let meanX = nosePoints.reduce(0.0) { $0 + Double($1.x) } / Double(nosePoints.count)
+            noseOffset = meanX - 0.5
+        }
+
         let metrics = FaceMetrics(
             boundingBoxHeight: Double(observation.boundingBox.height),
             boundingBoxCenterY: Double(observation.boundingBox.midY),
+            boundingBoxCenterX: Double(observation.boundingBox.midX),
+            noseOffsetX: noseOffset,
             pitch: observation.pitch?.doubleValue,
             timestamp: Date()
         )

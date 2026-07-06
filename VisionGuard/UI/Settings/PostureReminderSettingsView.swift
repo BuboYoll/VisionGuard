@@ -69,6 +69,22 @@ struct PostureReminderSettingsView: View {
                             Label("尚未校准。校准前颈前伸检测不会工作。", systemImage: "exclamationmark.triangle")
                                 .font(.caption)
                                 .foregroundColor(.orange)
+                        } else {
+                            // 校准时根据鼻尖偏移自动识别摄像头方位
+                            Label(
+                                postureService.detectionMode == .side
+                                    ? "摄像头方位: 侧置（按水平前伸位移检测）"
+                                    : "摄像头方位: 正对屏幕（按面部放大检测）",
+                                systemImage: postureService.detectionMode == .side
+                                    ? "camera.on.rectangle" : "camera"
+                            )
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                            Text("移动摄像头位置或更换座位后请重新校准。侧置模式需要摄像头仍能看到双眼（约 60° 以内），完全正侧面无法检测。")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(10)
@@ -151,6 +167,19 @@ struct PostureReminderSettingsView: View {
                                     .font(.body)
                                     .monospacedDigit()
                             }
+                            if postureService.detectionMode == .side {
+                                HStack {
+                                    Text("前伸位移（头高单位）")
+                                        .font(.callout)
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Text(postureService.currentRatio > 0
+                                         ? String(format: "%+.2f", postureService.currentForwardDisplacement)
+                                         : "—")
+                                        .font(.body)
+                                        .monospacedDigit()
+                                }
+                            }
                             HStack {
                                 Text("姿势状态")
                                     .font(.callout)
@@ -169,7 +198,7 @@ struct PostureReminderSettingsView: View {
 
                 // 工作原理说明
                 GroupBox("工作原理") {
-                    Text("临床上颈前伸以侧面的颅椎角衡量，但前置摄像头看不到侧面轮廓。本功能采用基线对比法：颈前伸看屏幕时头部会靠近摄像头，面部在画面中明显变大。该检测复用眨眼检测的人脸数据，不增加额外耗电。建议在常用坐姿和屏幕距离下校准；更换座位或显示器后请重新校准。")
+                    Text("本功能采用基线对比法，并在校准时自动识别摄像头方位：摄像头正对时，颈前伸会使头部靠近摄像头、面部在画面中明显变大；摄像头侧置时（如多屏场景 MacBook 放在主显示器旁），颈前伸表现为头部沿面部朝向的水平移动，此时以位移为主信号。该检测复用眨眼检测的人脸数据，不增加额外耗电。建议在常用坐姿和屏幕距离下校准；更换座位、显示器或摄像头摆位后请重新校准。")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
