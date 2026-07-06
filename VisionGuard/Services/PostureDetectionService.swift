@@ -80,6 +80,8 @@ class PostureDetectionService: ObservableObject {
     // 持续状态跟踪（进入/退出不良姿势都要求持续数秒，过滤瞬时动作）
     private var poorSince: Date?
     private var recoveredSince: Date?
+    /// 最近一次成功收到人脸数据的时间，用于人脸丢失宽限期判定
+    private var lastFaceSeenAt: Date?
 
     // 校准采样
     private var calibrationHeightSamples: [Double] = []
@@ -138,7 +140,14 @@ class PostureDetectionService: ObservableObject {
         guard baseline > 0 else { return }
 
         guard let metrics = metrics else {
-            // 检测不到人脸（用户离开/遮挡）：清空状态，避免残留提醒
+            // 人脸短暂丢失（贴得很近时 Vision 间歇性丢帧）不清状态——
+            // 否则"持续超阈值"计时反复被打断，比例再高也永远不触发
+            if let lastSeen = lastFaceSeenAt,
+               Date().timeIntervalSince(lastSeen) < Constants.postureFaceLossGraceSeconds {
+                return
+            }
+
+            // 丢失超过宽限期：认定用户离开/遮挡，完整清空状态
             if isPoorPosture {
                 setPoorPosture(false)
             }
@@ -152,6 +161,8 @@ class PostureDetectionService: ObservableObject {
             }
             return
         }
+
+        lastFaceSeenAt = metrics.timestamp
 
         // 主信号1：距离比例（凑近摄像头方向）。
         // 首选双眼间距：俯仰旋转轴与双眼连线平行，抬头/低头投影长度不变；
@@ -241,6 +252,7 @@ class PostureDetectionService: ObservableObject {
     private func resetDetectionState() {
         poorSince = nil
         recoveredSince = nil
+        lastFaceSeenAt = nil
         currentRatio = 0
         currentForwardDisplacement = 0
         if isPoorPosture {

@@ -782,8 +782,10 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
             self.lastDetectionFailureReason = reason
 
-            // 检测不到人脸时清空几何信息，让姿势检测知道用户不在
-            if self.latestFaceMetrics != nil {
+            // 检测不到人脸时清空几何信息，让姿势检测知道用户不在。
+            // 贴近屏幕时 Vision 会间歇性单帧失败，立即发布 nil 会打断
+            // 下游的持续计时，因此等连续失败几帧（~0.6s）后再发布
+            if self.consecutiveFailureCount >= 3 && self.latestFaceMetrics != nil {
                 self.latestFaceMetrics = nil
             }
 

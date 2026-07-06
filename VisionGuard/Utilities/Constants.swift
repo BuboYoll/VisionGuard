@@ -61,6 +61,11 @@ enum Constants {
     // 校准采样时长
     static let postureCalibrationSeconds: Double = 3.0
 
+    // 人脸短暂丢失的宽限期：贴近屏幕时 Vision 会间歇性丢帧，若一丢帧
+    // 就重置"持续超阈值"计时，比例再高也永远凑不满触发时长。
+    // 丢失超过宽限期才认定用户离开并清空检测状态
+    static let postureFaceLossGraceSeconds: Double = 5.0
+
     // 侧置摄像头模式（多屏场景：MacBook 放在主显示器侧面）
     // 侧脸时鼻尖投影偏向面部朝向一侧；校准时鼻尖相对人脸框中线的
     // 水平偏移超过该值（人脸框宽度比例）即判定摄像头为侧置
