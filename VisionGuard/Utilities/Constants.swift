@@ -84,8 +84,10 @@ enum Constants {
     static let maxWorkInterval: Int = 60
 
     static let defaultBreakDuration: Int = 30 // seconds
-    static let minBreakDuration: Int = 30
-    static let maxBreakDuration: Int = 120 // 2分钟
+    // 休息时长的绝对钳制范围（曾有可自定义的范围设置，因引起
+    // "输入的时长被悄悄改小"的困惑已移除，改为固定宽松范围）
+    static let minBreakDuration: Int = 10 // 10秒
+    static let maxBreakDuration: Int = 3600 // 1小时
 
     static let defaultSnoozeDuration: Int = 5 // minutes
 
@@ -138,8 +140,6 @@ enum Constants {
         static let breakReminderSubtitle = "breakReminderSubtitle"
         static let breakReminderImagePath = "breakReminderImagePath"
         static let timerStyle = "timerStyle"
-        static let customMinBreakDuration = "customMinBreakDuration"
-        static let customMaxBreakDuration = "customMaxBreakDuration"
     }
 
     // MARK: - URLs

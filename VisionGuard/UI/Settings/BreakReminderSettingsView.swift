@@ -15,14 +15,9 @@ struct BreakReminderSettingsView: View {
     @State private var showingCropView = false
     @State private var imageToCrop: NSImage? = nil
     @State private var showingPreview = false
-    @State private var showDurationLimitsSettings = false
 
     // 休息窗口的宽高比 (约 5:6)
     private let targetAspectRatio: CGFloat = 5.0 / 6.0
-
-    // 休息时长的绝对范围限制
-    private let absoluteMinDuration: Int = 10  // 最小10秒
-    private let absoluteMaxDuration: Int = 600 // 最大10分钟
 
     var body: some View {
         ScrollView {
@@ -102,102 +97,6 @@ struct BreakReminderSettingsView: View {
                                 .font(.callout)
                                 .foregroundColor(.secondary)
                         }
-                    }
-                    .padding(10)
-                }
-
-                // 保留原有的自定义范围设置（折叠）
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("高级设置")
-                            .font(.callout)
-                            .foregroundColor(.secondary)
-
-                        // 自定义范围设置
-                        DisclosureGroup("自定义时长范围", isExpanded: $showDurationLimitsSettings) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                // 最小时长
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text("最小休息时长")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                        Spacer()
-                                        Text(formatDuration(preferencesService.customMinBreakDuration))
-                                            .font(.caption)
-                                            .fontWeight(.medium)
-                                            .monospacedDigit()
-                                    }
-                                    Slider(
-                                        value: Binding(
-                                            get: { Double(preferencesService.customMinBreakDuration) },
-                                            set: { newValue in
-                                                let intValue = Int(newValue)
-                                                // 确保最小值不超过最大值
-                                                if intValue < preferencesService.customMaxBreakDuration {
-                                                    preferencesService.customMinBreakDuration = intValue
-                                                    // 如果当前值小于新的最小值，调整当前值
-                                                    if preferencesService.breakDuration < intValue {
-                                                        preferencesService.breakDuration = intValue
-                                                    }
-                                                }
-                                            }
-                                        ),
-                                        in: Double(absoluteMinDuration)...Double(preferencesService.customMaxBreakDuration - 10),
-                                        step: 10
-                                    )
-                                }
-
-                                // 最大时长
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text("最大休息时长")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                        Spacer()
-                                        Text(formatDuration(preferencesService.customMaxBreakDuration))
-                                            .font(.caption)
-                                            .fontWeight(.medium)
-                                            .monospacedDigit()
-                                    }
-                                    Slider(
-                                        value: Binding(
-                                            get: { Double(preferencesService.customMaxBreakDuration) },
-                                            set: { newValue in
-                                                let intValue = Int(newValue)
-                                                // 确保最大值不小于最小值
-                                                if intValue > preferencesService.customMinBreakDuration {
-                                                    preferencesService.customMaxBreakDuration = intValue
-                                                    // 如果当前值大于新的最大值，调整当前值
-                                                    if preferencesService.breakDuration > intValue {
-                                                        preferencesService.breakDuration = intValue
-                                                    }
-                                                }
-                                            }
-                                        ),
-                                        in: Double(preferencesService.customMinBreakDuration + 10)...Double(absoluteMaxDuration),
-                                        step: 10
-                                    )
-                                }
-
-                                // 重置按钮
-                                Button(action: {
-                                    preferencesService.customMinBreakDuration = Constants.minBreakDuration
-                                    preferencesService.customMaxBreakDuration = Constants.maxBreakDuration
-                                    // 确保当前值在新范围内
-                                    preferencesService.breakDuration = max(
-                                        Constants.minBreakDuration,
-                                        min(Constants.maxBreakDuration, preferencesService.breakDuration)
-                                    )
-                                }) {
-                                    Label("恢复默认范围 (30秒 - 2分钟)", systemImage: "arrow.counterclockwise")
-                                        .font(.caption)
-                                }
-                                .buttonStyle(.link)
-                            }
-                            .padding(.top, 8)
-                        }
-                        .font(.callout)
                     }
                     .padding(10)
                 }
@@ -362,17 +261,6 @@ struct BreakReminderSettingsView: View {
         customImage = NSImage(contentsOfFile: path)
     }
 
-    private func formatDuration(_ seconds: Int) -> String {
-        let minutes = seconds / 60
-        let secs = seconds % 60
-        if minutes > 0 && secs > 0 {
-            return "\(minutes) 分 \(secs) 秒"
-        } else if minutes > 0 {
-            return "\(minutes) 分钟"
-        } else {
-            return "\(secs) 秒"
-        }
-    }
 }
 
 // MARK: - Number Input Field

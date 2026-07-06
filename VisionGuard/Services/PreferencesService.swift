@@ -124,11 +124,9 @@ class PreferencesService: ObservableObject {
             }
         }
     }
-    @Published var customMinBreakDuration: Int = Constants.minBreakDuration  // 用户自定义最小休息时长
-    @Published var customMaxBreakDuration: Int = Constants.maxBreakDuration  // 用户自定义最大休息时长
     @Published var breakDuration: Int = Constants.defaultBreakDuration {
         didSet {
-            let clamped = max(customMinBreakDuration, min(customMaxBreakDuration, breakDuration))
+            let clamped = max(Constants.minBreakDuration, min(Constants.maxBreakDuration, breakDuration))
             if clamped != breakDuration {
                 DispatchQueue.main.async {
                     self.breakDuration = clamped
@@ -240,12 +238,6 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.workInterval) as? Int {
             workInterval = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.customMinBreakDuration) as? Int {
-            customMinBreakDuration = stored
-        }
-        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.customMaxBreakDuration) as? Int {
-            customMaxBreakDuration = stored
         }
         if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.breakDuration) as? Int {
             breakDuration = stored
@@ -453,20 +445,6 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.workInterval)
-            }
-            .store(in: &cancellables)
-
-        $customMinBreakDuration
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customMinBreakDuration)
-            }
-            .store(in: &cancellables)
-
-        $customMaxBreakDuration
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customMaxBreakDuration)
             }
             .store(in: &cancellables)
 
