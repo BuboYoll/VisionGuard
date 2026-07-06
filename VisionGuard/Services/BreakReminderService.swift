@@ -25,6 +25,10 @@ class BreakReminderService: NSObject, ObservableObject {
     @Published var lastBlinksPerMinute: Double = 0
     @Published var lastValidTrackingMinutes: Double = 0
 
+    /// 稍后提醒的键盘输入缓冲：nil = 未在输入；"" 或数字串 = 按过 F 正在输入分钟数。
+    /// 由休息弹窗回显
+    @Published var snoozeInput: String? = nil
+
     // MARK: - Private Properties
     private var workTimer: Timer?
     private var breakTimer: Timer?
@@ -33,6 +37,9 @@ class BreakReminderService: NSObject, ObservableObject {
 
     // Break window
     private var breakWindow: NSWindow?
+
+    // 休息弹窗期间的本地键盘监听（Q 跳过 / F+数字+⏎ 稍后提醒）
+    private var keyMonitor: Any?
 
     // Snooze tracking
     private var snoozeTimer: Timer?
@@ -146,6 +153,16 @@ class BreakReminderService: NSObject, ObservableObject {
         remainingWorkSeconds = minutes * 60
         startSnoozeCountdown()
     }
+
+    #if DEBUG
+    /// 测试辅助：设置 VG_DEBUG_TRIGGER_BREAK=1 环境变量启动时，
+    /// 启动数秒后直接弹出休息窗口，便于调试弹窗 UI 与键盘交互
+    func debugTriggerBreakSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.triggerBreak()
+        }
+    }
+    #endif
 
     /// Pause the work timer (e.g., when user is away)
     func pause() {
@@ -301,30 +318,32 @@ class BreakReminderService: NSObject, ObservableObject {
             // Get the main screen
             guard let screen = NSScreen.main else { return }
 
-            // Calculate window size (40% of screen width, with aspect ratio)
-            let screenSize = screen.visibleFrame.size
-            let windowWidth = min(screenSize.width * 0.4, 500)
-            let windowHeight = windowWidth * 1.2  // Slightly taller than wide
+            // 极简弹窗：固定紧凑尺寸，水平居中，位于屏幕上部约 1/4 处
+            let windowWidth: CGFloat = 340
+            let windowHeight: CGFloat = 240
 
-            // Center the window on screen
-            let windowX = screen.visibleFrame.origin.x + (screenSize.width - windowWidth) / 2
-            let windowY = screen.visibleFrame.origin.y + (screenSize.height - windowHeight) / 2
+            let visibleFrame = screen.visibleFrame
+            let windowX = visibleFrame.origin.x + (visibleFrame.width - windowWidth) / 2
+            let windowY = visibleFrame.origin.y + visibleFrame.height * 0.72 - windowHeight / 2
 
             let windowRect = NSRect(x: windowX, y: windowY, width: windowWidth, height: windowHeight)
 
-            // Create a normal window with title bar
-            let window = NSWindow(
+            // 无边框面板，视图自带圆角深色背景（复古计时器）
+            let window = KeyableBreakPanel(
                 contentRect: windowRect,
-                styleMask: [.titled, .closable, .miniaturizable],
+                styleMask: [.borderless],
                 backing: .buffered,
                 defer: false,
                 screen: screen
             )
 
-            window.title = "休息提醒"
             window.level = .floating  // Stay on top but not intrusive
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             window.isReleasedWhenClosed = false
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.hasShadow = true
+            window.isMovableByWindowBackground = true
             window.delegate = self
 
             // Set initial alpha to 0 for fade-in animation
@@ -334,11 +353,12 @@ class BreakReminderService: NSObject, ObservableObject {
             let breakView = BreakReminderView(service: self)
             window.contentView = NSHostingView(rootView: breakView)
 
-            // Show the window
+            // Show the window (需要成为 key window 才能接收键盘输入)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
 
             self.breakWindow = window
+            self.installKeyMonitor()
 
             // Animate fade-in
             NSAnimationContext.runAnimationGroup { context in
@@ -348,6 +368,74 @@ class BreakReminderService: NSObject, ObservableObject {
             }
 
             print("Break window shown")
+        }
+    }
+
+    // MARK: - Keyboard Handling (Q 跳过 / F+数字+⏎ 稍后提醒)
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            return self.handleBreakKeyEvent(event) ? nil : event
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+        snoozeInput = nil
+    }
+
+    /// 返回 true 表示按键已处理（吞掉事件）
+    private func handleBreakKeyEvent(_ event: NSEvent) -> Bool {
+        guard isBreakTime, breakWindow != nil else { return false }
+
+        // Return / keypad Enter
+        if event.keyCode == 36 || event.keyCode == 76 {
+            guard let input = snoozeInput, let minutes = Int(input), minutes > 0 else {
+                return snoozeInput != nil  // 输入为空时按 ⏎ 不做事但吞掉
+            }
+            let clamped = min(minutes, 480)  // 最多 8 小时
+            print("Snooze via keyboard: \(clamped) min")
+            snoozeInput = nil
+            snoozeBreak(minutes: clamped)
+            return true
+        }
+
+        // Esc：取消稍后输入；未在输入时也当作跳过（保留旧习惯）
+        if event.keyCode == 53 {
+            if snoozeInput != nil {
+                snoozeInput = nil
+            } else {
+                skipBreak()
+            }
+            return true
+        }
+
+        guard let chars = event.charactersIgnoringModifiers?.lowercased(), !chars.isEmpty else {
+            return false
+        }
+
+        // 数字：追加到稍后提醒输入
+        if snoozeInput != nil, chars.count == 1, chars.first!.isNumber {
+            if snoozeInput!.count < 3 {
+                snoozeInput! += chars
+            }
+            return true
+        }
+
+        switch chars {
+        case "q":
+            skipBreak()
+            return true
+        case "f":
+            snoozeInput = ""
+            return true
+        default:
+            return false
         }
     }
 
@@ -372,6 +460,8 @@ class BreakReminderService: NSObject, ObservableObject {
     }
 
     private func cleanupBreakWindow() {
+        removeKeyMonitor()
+
         guard let window = breakWindow else { return }
 
         // Remove delegate
@@ -402,6 +492,14 @@ class BreakReminderService: NSObject, ObservableObject {
 
 // MARK: - NSHostingView import
 import SwiftUI
+
+// MARK: - Keyable Break Panel
+
+/// 无边框窗口默认不能成为 key window，休息弹窗需要接收键盘输入
+/// （Q 跳过 / F+数字+⏎ 稍后提醒），因此显式允许
+final class KeyableBreakPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
 
 // MARK: - NSWindowDelegate
 extension BreakReminderService: NSWindowDelegate {

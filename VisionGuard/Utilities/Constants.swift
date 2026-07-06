@@ -95,9 +95,6 @@ enum Constants {
     static let defaultBreakReminderTitle: String = "休息一下"
     static let defaultBreakReminderSubtitle: String = "请看向远处，让眼睛放松"
 
-    // 计时器样式
-    static let defaultTimerStyle: String = "circle" // circle, flipClock
-
     // MARK: - Animation Constants
     static let fadeInDuration: Double = 1.0
     static let fadeOutDuration: Double = 0.05 // Instant fade out (50ms)
@@ -138,8 +135,6 @@ enum Constants {
         static let breakDuration = "breakDuration"
         static let breakReminderTitle = "breakReminderTitle"
         static let breakReminderSubtitle = "breakReminderSubtitle"
-        static let breakReminderImagePath = "breakReminderImagePath"
-        static let timerStyle = "timerStyle"
     }
 
     // MARK: - URLs

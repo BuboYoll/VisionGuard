@@ -2,7 +2,14 @@
 //  BreakReminderView.swift
 //  VisionGuard
 //
-//  护眼卫士 - 休息提醒窗口界面
+//  护眼卫士 - 休息提醒弹窗
+//
+//  极简复古计时器风格：深色圆角面板 + 琥珀色 LED 数字。
+//  纯键盘交互（无按钮）：
+//    Q            跳过本次休息
+//    F + 数字 + ⏎  N 分钟后再次提醒（esc 取消输入）
+//  按键监听在 BreakReminderService 中实现（NSEvent local monitor），
+//  本视图只负责展示，包括稍后提醒的输入回显。
 //
 
 import SwiftUI
@@ -10,328 +17,96 @@ import SwiftUI
 struct BreakReminderView: View {
     @ObservedObject var service: BreakReminderService
     @ObservedObject var preferencesService = PreferencesService.shared
-    @State private var showSnoozeOptions = false
     @State private var appeared = false
-    @State private var backgroundImage: NSImage? = nil
-    @State private var extractedColors: (primary: Color, secondary: Color) = (.white, .white.opacity(0.7))
+
+    // 复古 LED 琥珀色
+    private let ledColor = Color(red: 1.0, green: 0.68, blue: 0.24)
+    private let panelColor = Color(red: 0.07, green: 0.07, blue: 0.085)
 
     var body: some View {
-        ZStack {
-            // 背景层
-            if let image = backgroundImage {
-                // 自定义背景图片
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .ignoresSafeArea()
-                    .overlay(
-                        // 半透明遮罩确保文字可读
-                        Color.black.opacity(0.5)
-                    )
+        VStack(spacing: 14) {
+            // 标题（自定义），复古等宽字距
+            Text(preferencesService.breakReminderTitle)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .tracking(5)
+                .foregroundColor(.white.opacity(0.5))
+
+            // LED 倒计时
+            Text(timeString)
+                .font(.system(size: 62, weight: .bold, design: .monospaced))
+                .foregroundColor(ledColor)
+                .shadow(color: ledColor.opacity(0.55), radius: 14)
+                .shadow(color: ledColor.opacity(0.25), radius: 3)
+
+            // 细进度条
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.08))
+                    Capsule()
+                        .fill(ledColor.opacity(0.8))
+                        .frame(width: max(0, geo.size.width * service.breakProgressPercentage))
+                        .animation(.linear(duration: 1), value: service.breakProgressPercentage)
+                }
+            }
+            .frame(height: 3)
+            .padding(.horizontal, 18)
+
+            // 副标题（自定义）
+            Text(preferencesService.breakReminderSubtitle)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundColor(.white.opacity(0.35))
+                .lineLimit(1)
+
+            // 眨眼统计（如果启用）
+            if preferencesService.showBlinkStatistics && service.lastValidTrackingMinutes > 0 {
+                BlinkStatisticsView(
+                    blinkCount: service.lastBlinkCount,
+                    blinksPerMinute: service.lastBlinksPerMinute,
+                    validMinutes: service.lastValidTrackingMinutes
+                )
+            }
+
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 1)
+                .padding(.horizontal, 10)
+
+            // 键盘提示 / 稍后提醒输入回显
+            if let input = service.snoozeInput {
+                Text("稍后提醒: \(input.isEmpty ? "_" : input) 分钟    ⏎ 确认 · ESC 取消")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundColor(ledColor.opacity(0.9))
             } else {
-                // 默认渐变背景
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.1, green: 0.1, blue: 0.2),
-                        Color(red: 0.15, green: 0.2, blue: 0.3)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
-
-            VStack(spacing: 24) {
-                // 当没有背景图片时显示默认眼睛图标
-                if backgroundImage == nil {
-                    Image(systemName: "eye")
-                        .font(.system(size: 50))
-                        .foregroundColor(.white)
-                        .symbolEffect(.pulse, options: .repeating)
-                        .scaleEffect(appeared ? 1 : 0.5)
-                        .opacity(appeared ? 1 : 0)
-                } else {
-                    // 有背景图片时不显示图标，留出空间
-                    Spacer()
-                        .frame(height: 20)
-                }
-
-                // Title (自定义标题)
-                Text(preferencesService.breakReminderTitle)
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 10)
-
-                // Subtitle (自定义副标题)
-                Text(preferencesService.breakReminderSubtitle)
-                    .font(.system(size: 14))
-                    .foregroundColor(.white.opacity(0.7))
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 10)
-
-                // 眨眼统计（如果启用）
-                if preferencesService.showBlinkStatistics && service.lastValidTrackingMinutes > 0 {
-                    BlinkStatisticsView(
-                        blinkCount: service.lastBlinkCount,
-                        blinksPerMinute: service.lastBlinksPerMinute,
-                        validMinutes: service.lastValidTrackingMinutes
-                    )
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 10)
-                }
-
-                // Countdown timer
-                CircleTimerView(
-                    remainingSeconds: service.remainingBreakSeconds,
-                    progress: service.breakProgressPercentage,
-                    primaryColor: extractedColors.primary,
-                    secondaryColor: extractedColors.secondary
-                )
-                .scaleEffect(appeared ? 1 : 0.8)
-                .opacity(appeared ? 1 : 0)
-
-                Spacer()
-                    .frame(height: 8)
-
-                // Action buttons
-                HStack(spacing: 16) {
-                    // Skip button
-                    Button(action: {
-                        service.skipBreak()
-                    }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 12))
-                            Text("跳过")
-                        }
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Color.white.opacity(0.15))
-                        .cornerRadius(20)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .opacity(appeared ? 1 : 0)
-
-                    // Snooze button
-                    Button(action: {
-                        showSnoozeOptions.toggle()
-                    }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 12))
-                            Text("稍后提醒")
-                        }
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Color.blue.opacity(0.5))
-                        .cornerRadius(20)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .popover(isPresented: $showSnoozeOptions) {
-                        SnoozeOptionsView(service: service, isPresented: $showSnoozeOptions)
-                    }
-                    .opacity(appeared ? 1 : 0)
-                }
-
-                // Keyboard hint
-                Text("按 Esc 键跳过")
-                    .font(.system(size: 11))
+                Text("[Q] 跳过    [F]+分钟+[⏎] 稍后提醒")
+                    .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.white.opacity(0.3))
-                    .padding(.top, 8)
-                    .opacity(appeared ? 1 : 0)
             }
-            .padding(.vertical, 30)
-            .padding(.horizontal, 20)
         }
-        .onKeyPress(.escape) {
-            service.skipBreak()
-            return .handled
-        }
+        .padding(.vertical, 22)
+        .padding(.horizontal, 26)
+        .frame(width: 340)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(panelColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                )
+        )
+        .scaleEffect(appeared ? 1 : 0.95)
+        .opacity(appeared ? 1 : 0)
         .onAppear {
-            // 加载自定义图片
-            loadCustomImage()
-
-            // Trigger content animations
-            withAnimation(.easeOut(duration: 0.4)) {
+            withAnimation(.easeOut(duration: 0.25)) {
                 appeared = true
             }
         }
     }
 
-    private func loadCustomImage() {
-        guard let imagePath = preferencesService.breakReminderImagePath else {
-            backgroundImage = nil
-            extractedColors = (.white, .white.opacity(0.7))
-            return
-        }
-        backgroundImage = NSImage(contentsOfFile: imagePath)
-
-        // 提取图片主色调用于进度条
-        if let image = backgroundImage {
-            extractedColors = extractDominantColors(from: image)
-        }
-    }
-
-    /// 从图片中提取主色调（选择明亮的颜色用于进度条显示）
-    private func extractDominantColors(from image: NSImage) -> (primary: Color, secondary: Color) {
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return (.white, .white.opacity(0.7))
-        }
-
-        let width = 50
-        let height = 50
-        let bytesPerPixel = 4
-        let bytesPerRow = bytesPerPixel * width
-        var pixelData = [UInt8](repeating: 0, count: width * height * bytesPerPixel)
-
-        guard let context = CGContext(
-            data: &pixelData,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return (.white, .white.opacity(0.7))
-        }
-
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        // 收集颜色样本
-        var colorSamples: [(r: CGFloat, g: CGFloat, b: CGFloat, brightness: CGFloat)] = []
-
-        for y in stride(from: 0, to: height, by: 5) {
-            for x in stride(from: 0, to: width, by: 5) {
-                let offset = (y * width + x) * bytesPerPixel
-                let r = CGFloat(pixelData[offset]) / 255.0
-                let g = CGFloat(pixelData[offset + 1]) / 255.0
-                let b = CGFloat(pixelData[offset + 2]) / 255.0
-
-                // 计算亮度 (luminance)
-                let brightness = 0.299 * r + 0.587 * g + 0.114 * b
-
-                // 计算饱和度
-                let maxC = max(r, g, b)
-                let minC = min(r, g, b)
-                let saturation = maxC > 0 ? (maxC - minC) / maxC : 0
-
-                // 只选择较亮且有一定饱和度的颜色
-                if brightness > 0.3 && saturation > 0.15 {
-                    colorSamples.append((r, g, b, brightness))
-                }
-            }
-        }
-
-        // 如果没有找到合适的颜色，返回默认白色
-        guard !colorSamples.isEmpty else {
-            return (.white, .white.opacity(0.7))
-        }
-
-        // 按亮度排序，取较亮的颜色
-        let sortedColors = colorSamples.sorted { $0.brightness > $1.brightness }
-
-        // 主色：取最亮的颜色
-        let primary = sortedColors.first!
-        let primaryColor = Color(red: primary.r, green: primary.g, blue: primary.b)
-
-        // 次色：取中等亮度的颜色（如果有的话）
-        let middleIndex = sortedColors.count / 3
-        let secondary = sortedColors[min(middleIndex, sortedColors.count - 1)]
-        let secondaryColor = Color(red: secondary.r, green: secondary.g, blue: secondary.b)
-
-        return (primaryColor, secondaryColor)
-    }
-}
-
-// MARK: - Circle Timer View
-
-struct CircleTimerView: View {
-    let remainingSeconds: Int
-    let progress: Double
-    var primaryColor: Color = .white
-    var secondaryColor: Color = .white.opacity(0.7)
-
-    var body: some View {
-        ZStack {
-            // Background circle
-            Circle()
-                .stroke(primaryColor.opacity(0.2), lineWidth: 8)
-                .frame(width: 140, height: 140)
-
-            // Progress circle with gradient
-            Circle()
-                .trim(from: 0, to: CGFloat(progress))
-                .stroke(
-                    AngularGradient(
-                        colors: [secondaryColor, primaryColor, primaryColor],
-                        center: .center,
-                        startAngle: .degrees(0),
-                        endAngle: .degrees(360)
-                    ),
-                    style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                )
-                .frame(width: 140, height: 140)
-                .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 1), value: progress)
-
-            // Time text
-            Text(timeString)
-                .font(.system(size: 36, weight: .medium, design: .monospaced))
-                .foregroundColor(.white)
-        }
-    }
-
     private var timeString: String {
-        let minutes = remainingSeconds / 60
-        let seconds = remainingSeconds % 60
-        if minutes > 0 {
-            return String(format: "%d:%02d", minutes, seconds)
-        } else {
-            return "\(seconds)"
-        }
-    }
-}
-
-// MARK: - Snooze Options View
-
-struct SnoozeOptionsView: View {
-    @ObservedObject var service: BreakReminderService
-    @Binding var isPresented: Bool
-
-    let snoozeOptions = [1, 3, 5, 10, 15]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("稍后提醒")
-                .font(.headline)
-                .padding(.bottom, 2)
-
-            ForEach(snoozeOptions, id: \.self) { minutes in
-                Button(action: {
-                    service.snoozeBreak(minutes: minutes)
-                    isPresented = false
-                }) {
-                    HStack {
-                        Image(systemName: "clock")
-                            .font(.system(size: 12))
-                        Text("\(minutes) 分钟后")
-                        Spacer()
-                    }
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 10)
-                    .background(Color.gray.opacity(0.1))
-                    .cornerRadius(6)
-                }
-                .buttonStyle(PlainButtonStyle())
-            }
-        }
-        .padding(12)
-        .frame(width: 160)
+        let minutes = service.remainingBreakSeconds / 60
+        let seconds = service.remainingBreakSeconds % 60
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 }
 
@@ -357,15 +132,15 @@ struct BlinkStatisticsView: View {
             // 追踪时长
             statItem(value: formatMinutes(validMinutes), label: "追踪")
         }
-        .font(.system(size: 12, design: .rounded))
-        .foregroundColor(.white.opacity(0.7))
+        .font(.system(size: 11, design: .monospaced))
+        .foregroundColor(.white.opacity(0.5))
     }
 
     private func statItem(value: String, label: String) -> some View {
         HStack(spacing: 3) {
             Text(value)
                 .fontWeight(.medium)
-                .foregroundColor(.white.opacity(0.9))
+                .foregroundColor(.white.opacity(0.75))
             Text(label)
         }
     }
@@ -391,5 +166,6 @@ struct BlinkStatisticsView: View {
 
 #Preview {
     BreakReminderView(service: BreakReminderService.shared)
-        .frame(width: 400, height: 480)
+        .padding(40)
+        .background(Color.gray.opacity(0.3))
 }

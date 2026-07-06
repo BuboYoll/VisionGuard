@@ -18,6 +18,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Make sure permissions service is initialized first
         _ = PermissionsService.shared
 
+        #if DEBUG
+        // 一次性调试标志：`defaults write io.github.VisionGuard debugTriggerBreak -bool true`
+        // 后启动即弹出休息窗口（比环境变量可靠，GUI app 从 open/Finder 启动也生效）
+        if UserDefaults.standard.bool(forKey: "debugTriggerBreak") {
+            UserDefaults.standard.removeObject(forKey: "debugTriggerBreak")
+            BreakReminderService.shared.debugTriggerBreakSoon()
+        }
+        #endif
+
         // Initialize status bar controller
         statusBarController = StatusBarController()
 

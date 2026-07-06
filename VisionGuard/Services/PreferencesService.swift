@@ -137,8 +137,6 @@ class PreferencesService: ObservableObject {
     // 自定义休息提醒内容
     @Published var breakReminderTitle: String = Constants.defaultBreakReminderTitle
     @Published var breakReminderSubtitle: String = Constants.defaultBreakReminderSubtitle
-    @Published var breakReminderImagePath: String? = nil  // nil 表示使用默认图标
-    @Published var timerStyle: String = Constants.defaultTimerStyle  // circle, flipClock
 
     // MARK: - Initialization
     private init() {
@@ -247,12 +245,6 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.breakReminderSubtitle) {
             breakReminderSubtitle = stored
-        }
-        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.breakReminderImagePath) {
-            breakReminderImagePath = stored
-        }
-        if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.timerStyle) {
-            timerStyle = stored
         }
     }
 
@@ -469,19 +461,6 @@ class PreferencesService: ObservableObject {
             }
             .store(in: &cancellables)
 
-        $breakReminderImagePath
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.breakReminderImagePath)
-            }
-            .store(in: &cancellables)
-
-        $timerStyle
-            .dropFirst()
-            .sink { [weak self] newValue in
-                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.timerStyle)
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: - Helper Methods
