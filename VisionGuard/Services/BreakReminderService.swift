@@ -25,7 +25,7 @@ class BreakReminderService: NSObject, ObservableObject {
     @Published var lastBlinksPerMinute: Double = 0
     @Published var lastValidTrackingMinutes: Double = 0
 
-    /// 稍后提醒的键盘输入缓冲：nil = 未在输入；"" 或数字串 = 按过 F 正在输入分钟数。
+    /// 稍后提醒的键盘输入缓冲：nil = 未在输入；"" 或数字串 = 按过 L 正在输入分钟数。
     /// 由休息弹窗回显
     @Published var snoozeInput: String? = nil
 
@@ -38,7 +38,7 @@ class BreakReminderService: NSObject, ObservableObject {
     // Break window
     private var breakWindow: NSWindow?
 
-    // 休息弹窗期间的本地键盘监听（Q 跳过 / F+数字+⏎ 稍后提醒）
+    // 休息弹窗期间的本地键盘监听（Q 跳过 / L+数字+⏎ 稍后提醒）
     private var keyMonitor: Any?
 
     // Snooze tracking
@@ -155,8 +155,9 @@ class BreakReminderService: NSObject, ObservableObject {
     }
 
     #if DEBUG
-    /// 测试辅助：设置 VG_DEBUG_TRIGGER_BREAK=1 环境变量启动时，
-    /// 启动数秒后直接弹出休息窗口，便于调试弹窗 UI 与键盘交互
+    /// 测试辅助：`defaults write io.github.VisionGuard debugTriggerBreak -bool true`
+    /// 后启动，数秒后直接弹出休息窗口，便于调试弹窗 UI 与键盘交互
+    /// （标志为一次性，AppDelegate 读取后即清除）
     func debugTriggerBreakSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
             self?.triggerBreak()
@@ -371,7 +372,7 @@ class BreakReminderService: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Keyboard Handling (Q 跳过 / F+数字+⏎ 稍后提醒)
+    // MARK: - Keyboard Handling (Q 跳过 / L+数字+⏎ 稍后提醒)
 
     private func installKeyMonitor() {
         removeKeyMonitor()
@@ -431,7 +432,7 @@ class BreakReminderService: NSObject, ObservableObject {
         case "q":
             skipBreak()
             return true
-        case "f":
+        case "l":
             snoozeInput = ""
             return true
         default:
@@ -496,7 +497,7 @@ import SwiftUI
 // MARK: - Keyable Break Panel
 
 /// 无边框窗口默认不能成为 key window，休息弹窗需要接收键盘输入
-/// （Q 跳过 / F+数字+⏎ 稍后提醒），因此显式允许
+/// （Q 跳过 / L+数字+⏎ 稍后提醒），因此显式允许
 final class KeyableBreakPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
