@@ -183,6 +183,7 @@ class BreakReminderService: NSObject, ObservableObject {
         workTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.workTimerTick()
         }
+        workTimer?.tolerance = 0.2
 
         print("Work timer started: \(workIntervalMinutes) minutes")
     }
@@ -196,6 +197,7 @@ class BreakReminderService: NSObject, ObservableObject {
         workTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.workTimerTick()
         }
+        workTimer?.tolerance = 0.2
 
         print("Work timer resumed with \(remainingWorkSeconds) seconds remaining")
     }
@@ -208,6 +210,7 @@ class BreakReminderService: NSObject, ObservableObject {
                 self.remainingWorkSeconds -= 1
             }
         }
+        workTimer?.tolerance = 0.2
     }
 
     private func workTimerTick() {
@@ -243,6 +246,7 @@ class BreakReminderService: NSObject, ObservableObject {
         breakTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.breakTimerTick()
         }
+        breakTimer?.tolerance = 0.2
     }
 
     private func breakTimerTick() {

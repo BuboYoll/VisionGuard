@@ -305,6 +305,8 @@ class ColorTemperatureService: NSObject, ObservableObject {
         updateTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.updateTemperatureIfNeeded()
         }
+        // 允许系统合并定时器唤醒，降低功耗
+        updateTimer?.tolerance = 10
 
         // Initial update
         updateTemperatureIfNeeded()
@@ -532,7 +534,10 @@ class ColorTemperatureService: NSObject, ObservableObject {
         transitionDuration = max(duration, 0.1)
         isTransitioning = true
 
-        let updateInterval: TimeInterval = 1.0 // Update every second for smooth transition
+        // 自适应更新间隔：整个过渡最多 ~120 步。默认 2 小时的日落过渡
+        // 之前每秒设置一次 gamma（7200 次），实际上每步色温只变 ~0.5K，
+        // 完全是浪费；120 步意味着每步 ~30K，视觉上仍无感知。
+        let updateInterval: TimeInterval = max(1.0, transitionDuration / 120.0)
         let steps = Int(transitionDuration / updateInterval)
 
         if steps <= 1 {
@@ -562,10 +567,14 @@ class ColorTemperatureService: NSObject, ObservableObject {
                     to: self.transitionEndTemperature,
                     progress: self.transitionProgress
                 )
-                self.currentTemperature = newTemp
-                self.applyTemperature(newTemp)
+                // 色温值没变时跳过 gamma 设置，避免无意义的显示管线调用
+                if newTemp != self.currentTemperature {
+                    self.currentTemperature = newTemp
+                    self.applyTemperature(newTemp)
+                }
             }
         }
+        transitionTimer?.tolerance = updateInterval * 0.2
     }
 
     private func applyTemperature(_ kelvin: Int) {

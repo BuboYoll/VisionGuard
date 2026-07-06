@@ -44,8 +44,9 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // Camera capture components
     private var captureSession: AVCaptureSession?
     private var videoDataOutput: AVCaptureVideoDataOutput?
-    private let captureSessionQueue = DispatchQueue(label: "com.visionguard.capturesession", qos: .userInitiated)
-    private let videoDataOutputQueue = DispatchQueue(label: "com.visionguard.videodata", qos: .userInitiated)
+    // .utility 让视频处理尽量跑在能效核上，5fps 的眨眼检测对延迟不敏感
+    private let captureSessionQueue = DispatchQueue(label: "com.visionguard.capturesession", qos: .utility)
+    private let videoDataOutputQueue = DispatchQueue(label: "com.visionguard.videodata", qos: .utility)
 
     // Vision request
     private let faceLandmarksRequest = VNDetectFaceLandmarksRequest()
@@ -55,6 +56,11 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // 实际 Vision 调用频率约 5fps —— 对眨眼检测足够（典型眨眼持续 ~250ms）。
     private var frameCounter = 0
     private let frameProcessingInterval = 2
+    // 人不在屏幕前（eyesNotDetected）时降到 ~1fps，避免空转烧 CPU/ANE。
+    // 用户回来后第一帧检测到人脸即恢复 5fps，恢复延迟 ≤1 秒。
+    private let idleFrameProcessingInterval = 10
+    // 当前生效的处理间隔：主线程写、视频队列读，Int 撕裂读风险可忽略
+    private var currentProcessingInterval = 2
 
     // Capture frame rate (fps) cap to reduce CPU/GPU/Neural Engine usage.
     // BlinkMore 默认让摄像头按 30fps 输出，丢弃多余帧只在 CPU 侧节流；
@@ -66,6 +72,19 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
     // Block-based notification observer tokens (need explicit removal).
     private var notificationObservers: [NSObjectProtocol] = []
+
+    // Capture session 相关的观察者（挂在 NotificationCenter.default 上，随 session 生命周期管理）
+    private var sessionObservers: [NSObjectProtocol] = []
+
+    // MARK: - Session Health Watchdog
+    // 系统深睡/摄像头被占用等情况下，AVCaptureSession 可能被系统悄悄停掉且
+    // 不触发任何我们已监听的通知。看门狗定期检查最近一次收到视频帧的时间，
+    // 超时则重启会话——这是"离开电脑回来后眨眼提醒失效"问题的最终兜底。
+    private var watchdogTimer: Timer?
+    private let watchdogInterval: TimeInterval = 30
+    private let frameStaleThreshold: TimeInterval = 20
+    private let frameTimeLock = NSLock()
+    private var lastFrameTime = Date()
 
     // Eye Aspect Ratio (EAR) threshold
     private var earThreshold: Double {
@@ -118,24 +137,135 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             self?.resumeAfterDisplayWake()
         }
         notificationObservers.append(wakeToken)
+
+        // 系统深度睡眠唤醒（可能不伴随 screensDidWake 的可靠时序，且此时
+        // 摄像头会话往往已被系统停掉）。延迟 2 秒等摄像头硬件就绪后再恢复。
+        let systemWakeToken = workspaceNC.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                self?.resumeAfterDisplayWake()
+            }
+        }
+        notificationObservers.append(systemWakeToken)
     }
 
     private func pauseForDisplaySleep() {
-        guard isActive, let session = captureSession, session.isRunning else { return }
+        // 不要求 session.isRunning：系统深睡时会话可能已被系统先停掉，
+        // 只要功能启用就记录暂停状态，保证唤醒路径一定会尝试恢复。
+        guard isActive else { return }
         pausedForDisplaySleep = true
         captureSessionQueue.async { [weak self] in
-            self?.captureSession?.stopRunning()
+            guard let self = self, let session = self.captureSession, session.isRunning else { return }
+            session.stopRunning()
             print("Eye tracking paused (display sleep)")
         }
     }
 
     private func resumeAfterDisplayWake() {
-        guard pausedForDisplaySleep else { return }
+        // 无条件清除暂停标志；只要功能仍启用且会话没在跑就恢复。
+        // 之前这里 guard pausedForDisplaySleep 导致：系统深睡时会话被系统
+        // 直接停掉（标志未置位），唤醒后永远不再恢复，只能重启 app。
         pausedForDisplaySleep = false
+        guard isActive else { return }
         captureSessionQueue.async { [weak self] in
             guard let self = self, let session = self.captureSession, !session.isRunning else { return }
             session.startRunning()
+            self.markFrameReceived()
             print("Eye tracking resumed (display wake)")
+        }
+    }
+
+    // MARK: - Session Recovery
+
+    private func setupSessionObservers(for session: AVCaptureSession) {
+        removeSessionObservers()
+        let nc = NotificationCenter.default
+
+        // 会话运行时错误（如深睡后摄像头断电、Continuity Camera 断连）
+        let errorToken = nc.addObserver(
+            forName: .AVCaptureSessionRuntimeError,
+            object: session,
+            queue: .main
+        ) { [weak self] notification in
+            let error = notification.userInfo?[AVCaptureSessionErrorKey] as? AVError
+            print("Capture session runtime error: \(String(describing: error))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                self?.restartCaptureSessionIfNeeded(reason: "runtime error")
+            }
+        }
+        sessionObservers.append(errorToken)
+
+        // 会话中断结束（如其他 app 释放了摄像头）
+        let interruptionEndedToken = nc.addObserver(
+            forName: .AVCaptureSessionInterruptionEnded,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            self?.restartCaptureSessionIfNeeded(reason: "interruption ended")
+        }
+        sessionObservers.append(interruptionEndedToken)
+    }
+
+    private func removeSessionObservers() {
+        for token in sessionObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        sessionObservers.removeAll()
+    }
+
+    private func restartCaptureSessionIfNeeded(reason: String) {
+        guard isActive, !pausedForDisplaySleep, !isStoppingTracking else { return }
+        captureSessionQueue.async { [weak self] in
+            guard let self = self, let session = self.captureSession else { return }
+            if session.isRunning {
+                session.stopRunning()
+            }
+            session.startRunning()
+            self.markFrameReceived()
+            print("Capture session restarted (\(reason))")
+        }
+    }
+
+    // MARK: - Watchdog
+
+    private func markFrameReceived() {
+        frameTimeLock.lock()
+        lastFrameTime = Date()
+        frameTimeLock.unlock()
+    }
+
+    private func timeSinceLastFrame() -> TimeInterval {
+        frameTimeLock.lock()
+        defer { frameTimeLock.unlock() }
+        return Date().timeIntervalSince(lastFrameTime)
+    }
+
+    /// 必须在主线程调用
+    private func startWatchdog() {
+        stopWatchdog()
+        let timer = Timer.scheduledTimer(withTimeInterval: watchdogInterval, repeats: true) { [weak self] _ in
+            self?.watchdogTick()
+        }
+        // 大 tolerance 允许系统合并定时器唤醒，降低功耗
+        timer.tolerance = watchdogInterval / 3
+        watchdogTimer = timer
+    }
+
+    private func stopWatchdog() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
+    }
+
+    private func watchdogTick() {
+        guard isActive, !pausedForDisplaySleep, !isStoppingTracking else { return }
+        if timeSinceLastFrame() > frameStaleThreshold {
+            print("Watchdog: no camera frames for \(Int(frameStaleThreshold))s+, restarting capture session")
+            // 先刷新时间戳，避免重启期间下一个 tick 重复触发
+            markFrameReceived()
+            restartCaptureSessionIfNeeded(reason: "watchdog")
         }
     }
 
@@ -186,6 +316,10 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             workspaceNC.removeObserver(token)
         }
         notificationObservers.removeAll()
+
+        removeSessionObservers()
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
 
         cancellables.removeAll()
 
@@ -249,9 +383,11 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
             if let session = self.captureSession, !session.isRunning {
                 session.startRunning()
+                self.markFrameReceived()
 
                 DispatchQueue.main.async {
                     self.isActive = true
+                    self.startWatchdog()
                 }
 
                 print("Eye tracking started")
@@ -269,6 +405,10 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         trackingStopTime = Date()
 
         cancellables.removeAll()
+
+        DispatchQueue.main.async { [weak self] in
+            self?.stopWatchdog()
+        }
 
         captureSessionQueue.async { [weak self] in
             guard let self = self else { return }
@@ -302,6 +442,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         if !isCleaningUp {
             isCleaningUp = true
 
+            stopWatchdog()
+            removeSessionObservers()
             cancellables.removeAll()
 
             captureSessionQueue.sync {
@@ -380,6 +522,7 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         }
 
         self.captureSession = session
+        setupSessionObservers(for: session)
     }
 
     /// 通过 lockForConfiguration 把摄像头硬件锁定到 fps，避免 30fps 时
@@ -416,8 +559,10 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
     // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        markFrameReceived()
+
         frameCounter += 1
-        if frameCounter % frameProcessingInterval != 0 {
+        if frameCounter % currentProcessingInterval != 0 {
             return
         }
 
@@ -469,9 +614,11 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
         let eyesOpen = avgEAR > earThreshold
 
+        #if DEBUG
         if frameCounter % 30 == 0 {
             print("Left EAR: \(leftEAR), Right EAR: \(rightEAR), Average EAR: \(avgEAR), Eyes Open: \(eyesOpen)")
         }
+        #endif
 
         updateEyeState(eyesOpen)
     }
@@ -553,7 +700,9 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             // 如果连续失败次数超过阈值，设置 eyesNotDetected 标志
             if self.consecutiveFailureCount >= self.failureThreshold && !self.eyesNotDetected {
                 self.eyesNotDetected = true
-                print("Eyes not detected for extended period: \(reason)")
+                // 人不在屏幕前：把 Vision 处理降到 ~1fps 省电
+                self.currentProcessingInterval = self.idleFrameProcessingInterval
+                print("Eyes not detected for extended period: \(reason) - throttling to low-power detection")
             }
         }
     }
@@ -568,6 +717,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             if self.eyesNotDetected {
                 self.eyesNotDetected = false
                 self.lastDetectionFailureReason = ""
+                // 用户回来了：恢复正常检测频率
+                self.currentProcessingInterval = self.frameProcessingInterval
                 print("Eyes detection restored")
             }
         }
