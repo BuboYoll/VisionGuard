@@ -21,10 +21,12 @@ class StatusBarController {
     private var fadeService = FadeService.shared
     private var breakReminderService = BreakReminderService.shared
     private var colorTemperatureService = ColorTemperatureService.shared
+    private var postureService = PostureDetectionService.shared
     private var eyeTrackingService: EyeTrackingService?
 
     // Menu items that need to be updated
     private var blinkReminderMenuItem: NSMenuItem?
+    private var postureReminderMenuItem: NSMenuItem?
     private var breakReminderMenuItem: NSMenuItem?
     private var colorTempMenuItem: NSMenuItem?
 
@@ -253,6 +255,16 @@ class StatusBarController {
         menu.addItem(blinkReminderItem)
         self.blinkReminderMenuItem = blinkReminderItem
 
+        // 颈前伸提醒
+        let postureReminderItem = NSMenuItem(
+            title: postureReminderMenuTitle(),
+            action: #selector(togglePostureReminder(_:)),
+            keyEquivalent: ""
+        )
+        postureReminderItem.target = self
+        menu.addItem(postureReminderItem)
+        self.postureReminderMenuItem = postureReminderItem
+
         // 休息提醒
         let breakReminderItem = NSMenuItem(
             title: breakReminderMenuTitle(),
@@ -300,6 +312,11 @@ class StatusBarController {
         return "眨眼提醒: \(status)"
     }
 
+    private func postureReminderMenuTitle() -> String {
+        let status = preferencesService.postureReminderEnabled ? "已启用" : "已禁用"
+        return "颈前伸提醒: \(status)"
+    }
+
     private func breakReminderMenuTitle() -> String {
         if preferencesService.breakReminderEnabled {
             let remainingSeconds = breakReminderService.remainingWorkSeconds
@@ -333,6 +350,7 @@ class StatusBarController {
 
     private func setupPreferenceObservers() {
         // 监听眨眼提醒状态变化
+        // 注意：摄像头服务被眨眼提醒和颈前伸提醒共享，只有两者都关闭时才真正停止
         preferencesService.$blinkReminderEnabled
             .removeDuplicates()
             .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
@@ -343,26 +361,35 @@ class StatusBarController {
                 if enabled {
                     self.initializeEyeTracking()
                 } else {
+                    // 取消未触发的眨眼渐变、清掉正在显示的眨眼渐变
                     self.fadeDelayWorkItem?.cancel()
                     self.fadeDelayWorkItem = nil
+                    self.fadeService.removeFade(mode: .blink)
 
-                    self.eyeTrackingCancelBag.removeAll()
-
-                    self.eyeTrackingService?.stopTracking()
-                    self.eyeTrackingService = nil
-
-                    if let button = self.statusItem.button,
-                       button.image != self.closedEyeImage {
-                        button.image = self.closedEyeImage
-                    }
-
-                    // 重置眼睛检测提示状态
-                    self.dismissEyeDetectionAlert()
-                    self.hasShownEyeDetectionAlert = false
+                    self.tearDownEyeTrackingIfUnused()
                 }
 
                 // 更新菜单标题
                 self.blinkReminderMenuItem?.title = self.blinkReminderMenuTitle()
+            }
+            .store(in: &cancelBag)
+
+        // 监听颈前伸提醒状态变化
+        preferencesService.$postureReminderEnabled
+            .removeDuplicates()
+            .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                guard let self = self else { return }
+
+                if enabled {
+                    self.initializeEyeTracking()
+                } else {
+                    // PostureDetectionService 自身会停止脉冲提醒
+                    self.tearDownEyeTrackingIfUnused()
+                }
+
+                self.postureReminderMenuItem?.title = self.postureReminderMenuTitle()
             }
             .store(in: &cancelBag)
 
@@ -486,6 +513,33 @@ class StatusBarController {
         }
     }
 
+    @objc private func togglePostureReminder(_ sender: NSMenuItem) {
+        let currentlyEnabled = preferencesService.postureReminderEnabled
+
+        if !currentlyEnabled {
+            // 尝试启用 - 需要检查摄像头权限
+            PermissionsService.shared.checkCameraAccess { [weak self] granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        self?.preferencesService.postureReminderEnabled = true
+                    } else {
+                        let alert = NSAlert()
+                        alert.messageText = "需要摄像头权限"
+                        alert.informativeText = "颈前伸提醒需要使用摄像头。是否打开系统设置？"
+                        alert.addButton(withTitle: "打开设置")
+                        alert.addButton(withTitle: "取消")
+
+                        if alert.runModal() == .alertFirstButtonReturn {
+                            PermissionsService.shared.openSystemPreferences()
+                        }
+                    }
+                }
+            }
+        } else {
+            preferencesService.postureReminderEnabled = false
+        }
+    }
+
     @objc private func toggleBreakReminder(_ sender: NSMenuItem) {
         preferencesService.breakReminderEnabled = !preferencesService.breakReminderEnabled
     }
@@ -535,21 +589,53 @@ class StatusBarController {
     // MARK: - Eye Tracking
 
     func initializeEyeTrackingIfEnabled() {
-        if preferencesService.blinkReminderEnabled {
+        if preferencesService.blinkReminderEnabled || preferencesService.postureReminderEnabled {
             initializeEyeTracking()
         }
     }
 
+    /// 两个功能都不再需要摄像头时，停止并释放眼动追踪服务
+    private func tearDownEyeTrackingIfUnused() {
+        guard !preferencesService.blinkReminderEnabled,
+              !preferencesService.postureReminderEnabled else { return }
+
+        eyeTrackingCancelBag.removeAll()
+
+        postureService.eyeTrackingService = nil
+        eyeTrackingService?.stopTracking()
+        eyeTrackingService = nil
+
+        if let button = statusItem.button,
+           button.image != closedEyeImage {
+            button.image = closedEyeImage
+        }
+
+        // 重置眼睛检测提示状态
+        dismissEyeDetectionAlert()
+        hasShownEyeDetectionAlert = false
+    }
+
     private func initializeEyeTracking() {
+        // 摄像头服务已在运行（另一个功能先启用了），无需重建
+        if eyeTrackingService != nil {
+            return
+        }
+
         PermissionsService.shared.checkCameraAccess { [weak self] granted in
             guard let self = self else { return }
 
             if granted {
                 DispatchQueue.main.async {
+                    // 权限回调期间可能已被并发初始化
+                    guard self.eyeTrackingService == nil else { return }
+
                     self.eyeTrackingService = EyeTrackingService()
 
                     // 设置 BreakReminderService 的 eyeTrackingService 引用，用于眨眼统计
                     BreakReminderService.shared.eyeTrackingService = self.eyeTrackingService
+
+                    // 姿势检测订阅同一个摄像头服务的人脸几何数据
+                    self.postureService.eyeTrackingService = self.eyeTrackingService
 
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         self.eyeTrackingService?.startTracking()
@@ -559,6 +645,7 @@ class StatusBarController {
             } else {
                 DispatchQueue.main.async {
                     self.preferencesService.blinkReminderEnabled = false
+                    self.preferencesService.postureReminderEnabled = false
 
                     if let blinkReminderItem = self.menu.items.first(where: { $0.title == "启用眨眼提醒" }) {
                         blinkReminderItem.state = .off
@@ -619,6 +706,9 @@ class StatusBarController {
                     }
                 }
 
+                // 眨眼渐变只在眨眼提醒启用时安排（摄像头可能只为姿势检测在运行）
+                guard self.preferencesService.blinkReminderEnabled else { return }
+
                 if isOpen {
                     self.fadeDelayWorkItem?.cancel()
 
@@ -626,7 +716,7 @@ class StatusBarController {
                     let workItem = DispatchWorkItem { [weak self] in
                         if self?.eyeTrackingService?.isEyeOpen == true {
                             print("APPLYING FADE: Eye open threshold (\(threshold)s) exceeded")
-                            self?.fadeService.applyFade()
+                            self?.fadeService.applyFade(mode: .blink)
                         }
                     }
 
@@ -643,7 +733,7 @@ class StatusBarController {
 
                     if self.fadeService.isFaded {
                         print("REMOVING FADE: Eyes closed")
-                        self.fadeService.removeFade()
+                        self.fadeService.removeFade(mode: .blink)
                     }
                 }
             }
@@ -740,6 +830,8 @@ class StatusBarController {
         fadeDelayWorkItem = nil
 
         eyeTrackingCancelBag.removeAll()
+
+        postureService.eyeTrackingService = nil
 
         if let trackingService = eyeTrackingService {
             trackingService.prepareForTermination()

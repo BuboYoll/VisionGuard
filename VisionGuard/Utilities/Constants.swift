@@ -43,6 +43,27 @@ enum Constants {
     // 眨眼图标样式
     static let defaultBlinkIconStyle: String = "eye" // eye, cat, parrot
 
+    // MARK: - Posture Reminder (颈前伸提醒)
+    // 临床上颈前伸用侧面颅椎角(CVA)衡量，但前置摄像头看不到侧面轮廓。
+    // 采用基线对比法：校准良好坐姿时的面部大小，之后面部在画面中明显放大
+    // （凑近屏幕/头前伸）且持续数秒即判定为颈前伸。
+    static let defaultPostureReminderEnabled: Bool = false
+    static let defaultPostureFadeColor: NSColor = .systemOrange
+    // 触发阈值：当前面部高度 / 基线面部高度。1.2 ≈ 距离屏幕近了 ~17%
+    static let defaultPostureSensitivity: Double = 1.2
+    static let minPostureSensitivity: Double = 1.10 // 更灵敏
+    static let maxPostureSensitivity: Double = 1.40 // 更迟钝
+    // 比例持续超阈值多久才触发（过滤前倾捡东西等短暂动作）
+    static let postureTriggerSeconds: Double = 4.0
+    // 恢复判定：比例回落到 (阈值 - 滞回量) 以下并持续数秒
+    static let postureRecoverSeconds: Double = 3.0
+    static let postureRecoverHysteresis: Double = 0.06
+    // 校准采样时长
+    static let postureCalibrationSeconds: Double = 3.0
+    // 姿势提醒脉冲：亮 posturePulseOnDuration 秒，周期 posturePulsePeriod 秒
+    static let posturePulsePeriod: Double = 5.0
+    static let posturePulseOnDuration: Double = 2.5
+
     // MARK: - Break Reminder (休息提醒 - 20-20-20规则)
     static let defaultBreakReminderEnabled: Bool = false
     static let defaultWorkInterval: Int = 20 // minutes
@@ -102,6 +123,13 @@ enum Constants {
         static let customClosedEyeIconPath = "customClosedEyeIconPath"
         static let fadeCoverage = "fadeCoverage"
         static let fadeOpacity = "fadeOpacity"
+
+        // Posture Reminder
+        static let postureReminderEnabled = "postureReminderEnabled"
+        static let postureFadeColor = "postureFadeColor"
+        static let postureSensitivity = "postureSensitivity"
+        static let postureBaselineFaceHeight = "postureBaselineFaceHeight"
+        static let postureBaselineFaceCenterY = "postureBaselineFaceCenterY"
 
         // Break Reminder
         static let breakReminderEnabled = "breakReminderEnabled"

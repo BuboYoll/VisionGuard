@@ -16,6 +16,7 @@ import AppKit
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case blinkReminder = "眨眼提醒"
+    case postureReminder = "颈前伸提醒"
     case breakReminder = "休息提醒"
     case colorTemperature = "护眼色温"
 
@@ -24,6 +25,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .blinkReminder: return "eye"
+        case .postureReminder: return "figure.seated.side"
         case .breakReminder: return "cup.and.saucer"
         case .colorTemperature: return "thermometer.sun"
         }
@@ -54,6 +56,8 @@ struct SettingsView: View {
                 switch selectedTab {
                 case .blinkReminder:
                     BlinkReminderSettingsView(preferencesService: preferencesService)
+                case .postureReminder:
+                    PostureReminderSettingsView(preferencesService: preferencesService)
                 case .breakReminder:
                     BreakReminderSettingsView(preferencesService: preferencesService)
                 case .colorTemperature:

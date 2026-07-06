@@ -13,7 +13,14 @@ import Combine
 class FadeService: ObservableObject {
     static let shared = FadeService()
 
+    /// 渐变用途：眨眼提醒 / 颈前伸姿势提醒（颜色不同以便用户区分）
+    enum Mode {
+        case blink
+        case posture
+    }
+
     @Published var isFaded: Bool = false
+    private(set) var currentMode: Mode = .blink
     private var fadeWindows: [NSWindow] = []
     private let fadeViewModel = FadeViewModel()
     private var preferencesService = PreferencesService.shared
@@ -72,6 +79,15 @@ class FadeService: ObservableObject {
             self.updateFadeAppearance()
         }
         .store(in: &cancellables)
+
+        // 姿势提醒颜色变化时同样实时更新（仅当当前显示的是姿势渐变）
+        preferencesService.$postureFadeColor
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self, self.isFaded, self.currentMode == .posture else { return }
+                self.updateFadeAppearance()
+            }
+            .store(in: &cancellables)
     }
 
     deinit {
@@ -103,7 +119,7 @@ class FadeService: ObservableObject {
             createFadeWindowForMainScreen()
 
             if wasVisible {
-                applyFade(immediately: true)
+                applyFade(mode: currentMode, immediately: true)
             }
         } else if isFaded {
             if let window = fadeWindows.first, window.frame != mainScreen.frame {
@@ -154,15 +170,16 @@ class FadeService: ObservableObject {
         fadeWindows.append(panel)
     }
 
-    func applyFade(immediately: Bool = false) {
+    func applyFade(mode: Mode = .blink, immediately: Bool = false) {
+        currentMode = mode
         isFaded = true
 
         let fadeDuration = immediately ? 0.1 : preferencesService.fadeSpeed
 
         ensureFadeWindowsAreProperlyPositioned()
 
-        // 同步 viewModel 外观参数
-        fadeViewModel.color = preferencesService.fadeColor
+        // 同步 viewModel 外观参数（颜色按模式区分）
+        fadeViewModel.color = fadeColor(for: mode)
         fadeViewModel.coverage = preferencesService.fadeCoverage
         fadeViewModel.maxOpacity = preferencesService.fadeOpacity
 
@@ -186,7 +203,12 @@ class FadeService: ObservableObject {
         print("Applying fade with duration \(fadeDuration)")
     }
 
-    func removeFade() {
+    /// 移除渐变。传入 mode 时仅当当前渐变属于该模式才移除，
+    /// 避免姿势脉冲的熄灭动作误杀刚显示的眨眼渐变（反之亦然）。
+    func removeFade(mode: Mode? = nil) {
+        if let mode = mode, mode != currentMode {
+            return
+        }
         isFaded = false
         cancelFadeTimeoutTimer()
 
@@ -212,17 +234,26 @@ class FadeService: ObservableObject {
 
     /// 实时更新渐变外观（颜色、覆盖范围、透明度）
     private func updateFadeAppearance() {
-        fadeViewModel.color = preferencesService.fadeColor
+        fadeViewModel.color = fadeColor(for: currentMode)
         fadeViewModel.coverage = preferencesService.fadeCoverage
         fadeViewModel.maxOpacity = preferencesService.fadeOpacity
+    }
+
+    private func fadeColor(for mode: Mode) -> NSColor {
+        switch mode {
+        case .blink:
+            return preferencesService.fadeColor
+        case .posture:
+            return preferencesService.postureFadeColor
+        }
     }
 
     @objc private func handleSystemWake() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.ensureFadeWindowsAreProperlyPositioned()
 
-            if self?.isFaded == true {
-                self?.applyFade(immediately: true)
+            if let self = self, self.isFaded {
+                self.applyFade(mode: self.currentMode, immediately: true)
             }
         }
     }

@@ -36,13 +36,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func verifyPermissions(completion: @escaping () -> Void = {}) {
-        // Check if eye tracking is enabled but camera permission is not granted
-        if preferencesService.blinkReminderEnabled {
+        // Check if any camera-based feature is enabled but camera permission is not granted
+        if preferencesService.blinkReminderEnabled || preferencesService.postureReminderEnabled {
             permissionsService.checkCameraAccess { [weak self] granted in
                 if !granted {
-                    // Update preferences to disable eye tracking if permissions not granted
+                    // Update preferences to disable camera-based features if permissions not granted
                     DispatchQueue.main.async {
                         self?.preferencesService.blinkReminderEnabled = false
+                        self?.preferencesService.postureReminderEnabled = false
                     }
                 }
 

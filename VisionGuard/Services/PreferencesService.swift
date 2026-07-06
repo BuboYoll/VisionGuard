@@ -87,6 +87,22 @@ class PreferencesService: ObservableObject {
     @Published var customOpenEyeIconPath: String? = nil  // 自定义睁眼图标路径
     @Published var customClosedEyeIconPath: String? = nil  // 自定义闭眼图标路径
 
+    // MARK: - Posture Reminder Settings (颈前伸提醒)
+    @Published var postureReminderEnabled: Bool = Constants.defaultPostureReminderEnabled
+    @Published var postureFadeColor: NSColor = Constants.defaultPostureFadeColor
+    @Published var postureSensitivity: Double = Constants.defaultPostureSensitivity {
+        didSet {
+            let clamped = max(Constants.minPostureSensitivity, min(Constants.maxPostureSensitivity, postureSensitivity))
+            if clamped != postureSensitivity {
+                DispatchQueue.main.async { self.postureSensitivity = clamped }
+            }
+        }
+    }
+    /// 校准的基线面部高度（Vision 归一化坐标），0 表示未校准
+    @Published var postureBaselineFaceHeight: Double = 0
+    /// 校准的基线面部中心Y（归一化），供后续加入"头部下沉"信号使用
+    @Published var postureBaselineFaceCenterY: Double = 0
+
     // MARK: - Break Reminder Settings (休息提醒)
     @Published var breakReminderEnabled: Bool = Constants.defaultBreakReminderEnabled
     @Published var showBlinkStatistics: Bool = false  // 是否在休息时显示眨眼统计
@@ -218,6 +234,24 @@ class PreferencesService: ObservableObject {
         }
         if let stored = defaults.string(forKey: Constants.UserDefaultsKeys.customClosedEyeIconPath) {
             customClosedEyeIconPath = stored
+        }
+
+        // Posture Reminder
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureReminderEnabled) as? Bool {
+            postureReminderEnabled = stored
+        }
+        if let colorData = defaults.data(forKey: Constants.UserDefaultsKeys.postureFadeColor),
+           let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: colorData) {
+            postureFadeColor = color
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureSensitivity) as? Double {
+            postureSensitivity = max(Constants.minPostureSensitivity, min(Constants.maxPostureSensitivity, stored))
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineFaceHeight) as? Double {
+            postureBaselineFaceHeight = stored
+        }
+        if let stored = defaults.object(forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterY) as? Double {
+            postureBaselineFaceCenterY = stored
         }
 
         // Break Reminder
@@ -389,6 +423,51 @@ class PreferencesService: ObservableObject {
             .dropFirst()
             .sink { [weak self] newValue in
                 self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.customClosedEyeIconPath)
+            }
+            .store(in: &cancellables)
+
+        // Posture Reminder
+        $postureReminderEnabled
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureReminderEnabled)
+            }
+            .store(in: &cancellables)
+
+        $postureFadeColor
+            .dropFirst()
+            .sink { [weak self] newColor in
+                guard let self = self, !self.shouldSkipSaving else { return }
+                do {
+                    let colorData = try NSKeyedArchiver.archivedData(
+                        withRootObject: newColor,
+                        requiringSecureCoding: false
+                    )
+                    self.defaults.set(colorData, forKey: Constants.UserDefaultsKeys.postureFadeColor)
+                } catch {
+                    print("Failed to archive posture color: \(error)")
+                }
+            }
+            .store(in: &cancellables)
+
+        $postureSensitivity
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureSensitivity)
+            }
+            .store(in: &cancellables)
+
+        $postureBaselineFaceHeight
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineFaceHeight)
+            }
+            .store(in: &cancellables)
+
+        $postureBaselineFaceCenterY
+            .dropFirst()
+            .sink { [weak self] newValue in
+                self?.defaults.set(newValue, forKey: Constants.UserDefaultsKeys.postureBaselineFaceCenterY)
             }
             .store(in: &cancellables)
 

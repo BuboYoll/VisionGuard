@@ -12,12 +12,26 @@ import AVFoundation
 import Vision
 import AppKit
 
+/// 单帧人脸几何信息（供姿势检测使用），坐标为 Vision 归一化坐标（原点左下）
+struct FaceMetrics {
+    /// 人脸包围盒高度（0-1），作为"到摄像头距离"的代理：脸越近越大
+    let boundingBoxHeight: Double
+    /// 人脸包围盒中心 Y（0-1）
+    let boundingBoxCenterY: Double
+    /// Vision 估计的头部俯仰角（弧度），部分设备/版本可能为 nil
+    let pitch: Double?
+    let timestamp: Date
+}
+
 class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     @Published var isEyeOpen: Bool = false
     @Published var isActive: Bool = false
     @Published var availableCameras: [(id: String, name: String)] = []
     @Published var eyesNotDetected: Bool = false  // 是否持续无法检测到眼睛
     @Published var lastDetectionFailureReason: String = ""  // 最后一次检测失败的原因
+    /// 最近一次成功检测到人脸的几何信息；nil 表示当前检测不到人脸。
+    /// 约 1Hz 发布（姿势变化慢，无需更高频率），供 PostureDetectionService 订阅。
+    @Published var latestFaceMetrics: FaceMetrics? = nil
 
     // Cached preference values
     private var cachedEARSensitivity: Double = Constants.defaultEARSensitivity
@@ -614,6 +628,8 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
 
         let eyesOpen = avgEAR > earThreshold
 
+        publishFaceMetricsIfNeeded(faceObservation)
+
         #if DEBUG
         if frameCounter % 30 == 0 {
             print("Left EAR: \(leftEAR), Right EAR: \(rightEAR), Average EAR: \(avgEAR), Eyes Open: \(eyesOpen)")
@@ -621,6 +637,28 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
         #endif
 
         updateEyeState(eyesOpen)
+    }
+
+    // MARK: - Face Metrics Publishing (for posture detection)
+
+    private var metricsFrameCounter = 0
+    // 已处理帧约 5fps，每 5 帧发布一次 ≈ 1Hz；姿势变化慢，够用且省电
+    private let metricsPublishInterval = 5
+
+    private func publishFaceMetricsIfNeeded(_ observation: VNFaceObservation) {
+        metricsFrameCounter += 1
+        guard metricsFrameCounter % metricsPublishInterval == 0 else { return }
+
+        let metrics = FaceMetrics(
+            boundingBoxHeight: Double(observation.boundingBox.height),
+            boundingBoxCenterY: Double(observation.boundingBox.midY),
+            pitch: observation.pitch?.doubleValue,
+            timestamp: Date()
+        )
+
+        DispatchQueue.main.async { [weak self] in
+            self?.latestFaceMetrics = metrics
+        }
     }
 
     // MARK: - Eye Aspect Ratio (EAR) calculation
@@ -696,6 +734,11 @@ class EyeTrackingService: NSObject, ObservableObject, AVCaptureVideoDataOutputSa
             }
 
             self.lastDetectionFailureReason = reason
+
+            // 检测不到人脸时清空几何信息，让姿势检测知道用户不在
+            if self.latestFaceMetrics != nil {
+                self.latestFaceMetrics = nil
+            }
 
             // 如果连续失败次数超过阈值，设置 eyesNotDetected 标志
             if self.consecutiveFailureCount >= self.failureThreshold && !self.eyesNotDetected {
